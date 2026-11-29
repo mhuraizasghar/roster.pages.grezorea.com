@@ -84,78 +84,94 @@ function NotFoundPage() {
   );
 }
 
+function AppShell() {
+  const { user } = useAuth();
+  const location = useLocation();
+  const isFullSidebarWorkspace = location.pathname === '/teacher' && user?.role === 'teacher';
+
+  const routes = (
+    <Routes>
+      <Route path="/" element={<HomePage />} />
+
+      {/* Teacher Portal */}
+      <Route path="/teacher/login" element={<TeacherAuthPage initialMode="login" />} />
+      <Route path="/teacher/signup" element={<TeacherAuthPage initialMode="signup" />} />
+      <Route path="/teacher/reset" element={<TeacherAuthPage initialMode="reset" />} />
+      <Route
+        path="/teacher"
+        element={
+          <ProtectedRoute allowedRole="teacher">
+            <TeacherWorkspacePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/teacher/room/:code"
+        element={
+          <ProtectedRoute allowedRole="teacher">
+            <LiveRoomHostPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Student Portal */}
+      <Route path="/student/login" element={<StudentLoginPage />} />
+      <Route path="/auth/callback" element={<GoogleAuthCallbackPage />} />
+      <Route
+        path="/student"
+        element={
+          <ProtectedRoute allowedRole="student">
+            <StudentDashboardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/room/:code" element={<LiveRoomStudentPage />} />
+      <Route
+        path="/attempt/:assignmentId"
+        element={
+          <ProtectedRoute allowedRole="student">
+            <AttemptRunnerPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/review/:attemptId"
+        element={
+          <ProtectedRoute>
+            <AttemptReviewPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Dedicated Platform, Guide, Trust, Operations & Legal Pages */}
+      {Object.keys(SITE_PAGES).map((key) => (
+        <Route key={key} path={`/${key}`} element={<SitePage pageKey={key} />} />
+      ))}
+
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+
+  if (isFullSidebarWorkspace) {
+    return routes;
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <Navbar />
+      <main className="flex-1">{routes}</main>
+      <Footer />
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
         <ToastProvider>
           <BrowserRouter>
-            <div className="min-h-screen flex flex-col">
-              <Navbar />
-              <main className="flex-1">
-                <Routes>
-                  <Route path="/" element={<HomePage />} />
-
-                  {/* Teacher Portal */}
-                  <Route path="/teacher/login" element={<TeacherAuthPage initialMode="login" />} />
-                  <Route path="/teacher/signup" element={<TeacherAuthPage initialMode="signup" />} />
-                  <Route path="/teacher/reset" element={<TeacherAuthPage initialMode="reset" />} />
-                  <Route
-                    path="/teacher"
-                    element={
-                      <ProtectedRoute allowedRole="teacher">
-                        <TeacherWorkspacePage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/teacher/room/:code"
-                    element={
-                      <ProtectedRoute allowedRole="teacher">
-                        <LiveRoomHostPage />
-                      </ProtectedRoute>
-                    }
-                  />
-
-                  {/* Student Portal */}
-                  <Route path="/student/login" element={<StudentLoginPage />} />
-                  <Route path="/auth/callback" element={<GoogleAuthCallbackPage />} />
-                  <Route
-                    path="/student"
-                    element={
-                      <ProtectedRoute allowedRole="student">
-                        <StudentDashboardPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route path="/room/:code" element={<LiveRoomStudentPage />} />
-                  <Route
-                    path="/attempt/:assignmentId"
-                    element={
-                      <ProtectedRoute allowedRole="student">
-                        <AttemptRunnerPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/review/:attemptId"
-                    element={
-                      <ProtectedRoute>
-                        <AttemptReviewPage />
-                      </ProtectedRoute>
-                    }
-                  />
-
-                  {/* Dedicated Platform, Guide, Trust, Operations & Legal Pages */}
-                  {Object.keys(SITE_PAGES).map((key) => (
-                    <Route key={key} path={`/${key}`} element={<SitePage pageKey={key} />} />
-                  ))}
-
-                  <Route path="*" element={<NotFoundPage />} />
-                </Routes>
-              </main>
-              <Footer />
-            </div>
+            <AppShell />
           </BrowserRouter>
         </ToastProvider>
       </AuthProvider>

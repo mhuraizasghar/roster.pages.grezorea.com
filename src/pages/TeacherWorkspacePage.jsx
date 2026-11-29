@@ -3,8 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   CalendarClock,
-  ChevronsLeft,
-  ChevronsRight,
   FolderTree,
   Menu,
   Radio,
@@ -17,6 +15,8 @@ import { api } from '../lib/api';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import Navbar from '../components/Navbar';
+import Footer from '../components/Footer';
 import LibraryPanel from '../components/teacher/LibraryPanel';
 import QuizEditorPanel from '../components/teacher/QuizEditorPanel';
 import RosterPanel from '../components/teacher/RosterPanel';
@@ -285,9 +285,13 @@ export default function TeacherWorkspacePage() {
             onClick={() => setSidebarCollapsed((c) => !c)}
             aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden md:inline-flex eval-btn-ghost h-7 w-7 p-0 items-center justify-center shrink-0"
+            className="hidden md:inline-flex h-8 w-8 p-1 items-center justify-center shrink-0 bg-transparent hover:bg-transparent border-0 cursor-pointer opacity-80 hover:opacity-100 transition-opacity"
           >
-            {isCollapsed ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
+            <img
+              src="/sidebar-icon.png"
+              alt=""
+              className={`h-5 w-5 object-contain transition-transform ${isCollapsed ? 'rotate-180' : ''}`}
+            />
           </button>
           <button
             type="button"
@@ -382,30 +386,13 @@ export default function TeacherWorkspacePage() {
   );
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex flex-col md:flex-row">
-      {/* Mobile / Short-screen Compact Top Bar */}
-      <div className="flex md:hidden items-center justify-between gap-3 px-4 py-2.5 border-b" style={{ borderColor: 'var(--eval-border)' }}>
-        <button
-          type="button"
-          onClick={() => setMobileSidebarOpen(true)}
-          className="eval-btn-secondary h-8 px-2.5 py-1 text-xs"
-          aria-label="Open workspace menu"
-        >
-          <Menu className="h-4 w-4" />
-          <span>{TABS.find((t) => t.id === activeTab)?.label || 'Workspace'}</span>
-        </button>
-        <div className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
-          <span>Rooms: <strong className="font-mono" style={{ color: 'var(--eval-ink)' }}>{activeRoomsCount}</strong></span>
-          <span>Active: <strong className="font-mono" style={{ color: 'var(--eval-ink)' }}>{activeRosterCount}/{roster.entries.length}</strong></span>
-        </div>
-      </div>
-
+    <div className="min-h-screen flex flex-col md:flex-row">
       {/* Mobile Slide-Over Sidebar */}
       {mobileSidebarOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div className="fixed inset-0 bg-black/40" onClick={() => setMobileSidebarOpen(false)} />
           <aside
-            className="relative z-10 w-64 max-w-[80vw] h-full p-3 border-r shadow-lg"
+            className="relative z-10 w-72 max-w-[85vw] h-full p-3 border-r shadow-lg"
             style={{ backgroundColor: 'var(--eval-bg)', borderColor: 'var(--eval-border)' }}
           >
             {renderSidebarContent(false)}
@@ -413,19 +400,39 @@ export default function TeacherWorkspacePage() {
         </div>
       )}
 
-      {/* Desktop Edge-to-Edge Left Sidebar (no border-radius, border ONLY on right side) */}
+      {/* Desktop Edge-to-Edge Left Sidebar from top-0 (no border-radius, border ONLY on right side) */}
       <aside
-        className={`hidden md:block shrink-0 sticky top-16 h-[calc(100vh-4rem)] border-r p-2.5 transition-all duration-200 ${
-          sidebarCollapsed ? 'w-14' : 'w-60'
+        className={`hidden md:block shrink-0 sticky top-0 h-screen border-r p-3 transition-all duration-200 ${
+          sidebarCollapsed ? 'w-16' : 'w-64 lg:w-72'
         }`}
         style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}
       >
         {renderSidebarContent(sidebarCollapsed)}
       </aside>
 
-      {/* Main Content Area */}
-      <main className="min-w-0 flex-1">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5">
+      {/* Right Column: Navbar + Mobile Bar + Main Workspace + Footer */}
+      <div className="min-w-0 flex-1 flex flex-col">
+        <Navbar />
+
+        {/* Mobile / Short-screen Compact Workspace Bar */}
+        <div className="flex md:hidden items-center justify-between gap-3 px-4 py-2.5 border-b" style={{ borderColor: 'var(--eval-border)' }}>
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            className="eval-btn-secondary h-8 px-2.5 py-1 text-xs"
+            aria-label="Open workspace menu"
+          >
+            <Menu className="h-4 w-4" />
+            <span>{TABS.find((t) => t.id === activeTab)?.label || (activeTab === 'profile' ? 'Teacher Profile' : 'Workspace')}</span>
+          </button>
+          <div className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+            <span>Rooms: <strong className="font-mono" style={{ color: 'var(--eval-ink)' }}>{activeRoomsCount}</strong></span>
+            <span>Active: <strong className="font-mono" style={{ color: 'var(--eval-ink)' }}>{activeRosterCount}/{roster.entries.length}</strong></span>
+          </div>
+        </div>
+
+        <main className="flex-1">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5">
           {loading ? (
             <div className="eval-card p-12 text-center text-sm" style={{ color: 'var(--eval-muted)' }}>
               Loading workspace...
@@ -606,8 +613,10 @@ export default function TeacherWorkspacePage() {
               )}
             </>
           )}
-        </div>
-      </main>
+          </div>
+        </main>
+        <Footer />
+      </div>
 
       {/* Assign Quiz Modal */}
       {assigningQuiz && (
