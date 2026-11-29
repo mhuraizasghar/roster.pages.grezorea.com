@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { syncGroupMembersToLinkedSubjects } from '../../lib/classroomService';
 import { useToast } from '../Toast';
 import ActionMenu from '../ActionMenu';
 import ProgressOverlay from '../ProgressOverlay';
@@ -172,10 +173,19 @@ export default function GroupManagementPanel({
         const isMember = selectedMemberIds.has(entry.id);
         return wasMember !== isMember;
       });
+      const addedEmails = [];
       for (const entry of changedEntries) {
+        const adding = selectedMemberIds.has(entry.id);
         await api.patch(`/api/roster/${entry.id}`, {
-          groupId: selectedMemberIds.has(entry.id) ? editingId : null,
+          groupId: adding ? editingId : null,
         });
+        if (adding) {
+          const em = String(entry.studentEmail || entry.email || '').trim().toLowerCase();
+          if (em) addedEmails.push(em);
+        }
+      }
+      if (addedEmails.length) {
+        await syncGroupMembersToLinkedSubjects({ groupId: editingId, studentEmails: addedEmails, groups });
       }
       setEditingId('');
       setName('');
@@ -212,6 +222,10 @@ export default function GroupManagementPanel({
     setBusy(true);
     try {
       await api.patch(`/api/roster/${entry.id}`, { groupId: checked ? groupId : null });
+      if (checked && groupId) {
+        const em = String(entry.studentEmail || entry.email || '').trim().toLowerCase();
+        if (em) await syncGroupMembersToLinkedSubjects({ groupId, studentEmails: [em], groups });
+      }
       await onRefresh();
     } catch (error) {
       showToast(error.message || 'Could not update group membership.', 'error');

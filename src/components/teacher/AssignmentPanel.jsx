@@ -1,25 +1,37 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   CheckCircle2,
   Clock,
   Lock,
+  Search,
   Send,
   Settings2,
   Users,
   X,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import {
+  fetchTeacherClassroomData,
+  getGroupDescendantIds,
+  getSubjectGroupLinks,
+} from '../../lib/classroomService';
 import { useToast } from '../Toast';
+
+const normEmail = (entry) => String(entry?.studentEmail || entry?.email || '').trim().toLowerCase();
 
 /**
  * Modal for assigning a quiz (creates an immutable quiz_version snapshot).
  */
-export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], onClose, onAssigned }) {
+export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], folders = [], onClose, onAssigned }) {
   const [title, setTitle] = useState(quiz?.title || '');
   const [targetType, setTargetType] = useState('all_roster');
   const [selectedGroupIds, setSelectedGroupIds] = useState([]);
   const [selectedEmails, setSelectedEmails] = useState([]);
+  const [selectedSubjectId, setSelectedSubjectId] = useState('');
+  const [subjectEnrollments, setSubjectEnrollments] = useState([]);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [groupSearch, setGroupSearch] = useState('');
   const [dueAt, setDueAt] = useState('');
   const [timeLimitMin, setTimeLimitMin] = useState(0);
   const [maxAttempts, setMaxAttempts] = useState(1);
@@ -30,6 +42,62 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], onClose
   const [snapshotInfo, setSnapshotInfo] = useState(null);
   const { showToast } = useToast();
 
+  const subjectFolders = useMemo(() => {
+    const subs = folders.filter((f) => f.isSubject || !f.parentId);
+    return subs.length ? subs : folders;
+  }, [folders]);
+
+  useEffect(() => {
+    if (!selectedSubjectId && subjectFolders.length > 0) {
+      const match = quiz?.folderId ? subjectFolders.find((f) => f.id === quiz.folderId) : null;
+      setSelectedSubjectId(match?.id || subjectFolders[0].id);
+    }
+  }, [subjectFolders, selectedSubjectId, quiz?.folderId]);
+
+  useEffect(() => {
+    if (targetType !== 'subject') return;
+    fetchTeacherClassroomData()
+      .then((res) => setSubjectEnrollments(res?.enrollments || []))
+      .catch(() => null);
+  }, [targetType]);
+
+  const filteredGroups = useMemo(() => {
+    const q = groupSearch.trim().toLowerCase();
+    return q ? groups.filter((g) => String(g.name || '').toLowerCase().includes(q)) : groups;
+  }, [groups, groupSearch]);
+
+  const filteredStudents = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    return q
+      ? rosterEntries.filter((e) => `${e.displayName || ''} ${normEmail(e)}`.toLowerCase().includes(q))
+      : rosterEntries;
+  }, [rosterEntries, studentSearch]);
+
+  const subjectTargetEmails = useMemo(() => {
+    if (!selectedSubjectId) return [];
+    const emails = new Set(
+      subjectEnrollments
+        .filter((enr) => enr.folder_id === selectedSubjectId)
+        .map((enr) => String(enr.student_email || '').trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const links = getSubjectGroupLinks();
+    const linkedGroupIds = Array.isArray(links[selectedSubjectId]) ? links[selectedSubjectId] : [];
+    if (linkedGroupIds.length) {
+      const expandedGroupIds = new Set();
+      for (const gid of linkedGroupIds) {
+        for (const id of getGroupDescendantIds(groups, gid)) expandedGroupIds.add(id);
+      }
+      for (const entry of rosterEntries) {
+        if (entry.groupId && expandedGroupIds.has(entry.groupId)) {
+          const em = normEmail(entry);
+          if (em) emails.add(em);
+        }
+      }
+    }
+    return [...emails];
+  }, [selectedSubjectId, subjectEnrollments, groups, rosterEntries]);
+
   if (!quiz) return null;
 
   const toggleGroup = (id) => {
@@ -39,20 +107,46 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], onClose
   };
 
   const toggleEmail = (email) => {
+    const clean = String(email || '').trim().toLowerCase();
+    if (!clean) return;
     setSelectedEmails((prev) =>
-      prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
+      prev.includes(clean) ? prev.filter((x) => x !== clean) : [...prev, clean]
     );
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (targetType === 'groups' && selectedGroupIds.length === 0) {
-      showToast('Select at least one group.', 'warning');
-      return;
-    }
-    if (targetType === 'students' && selectedEmails.length === 0) {
-      showToast('Select at least one student.', 'warning');
-      return;
+    let finalTargetType = targetType;
+    let finalGroupIds = [];
+    let finalEmails = [];
+
+    if (targetType === 'groups') {
+      if (selectedGroupIds.length === 0) {
+        showToast('Select at least one group.', 'warning');
+        return;
+      }
+      const expanded = new Set();
+      for (const gid of selectedGroupIds) {
+        for (const id of getGroupDescendantIds(groups, gid)) expanded.add(id);
+      }
+      finalGroupIds = [...expanded];
+    } else if (targetType === 'students') {
+      if (selectedEmails.length === 0) {
+        showToast('Select at least one student.', 'warning');
+        return;
+      }
+      finalEmails = [...new Set(selectedEmails.map((em) => em.trim().toLowerCase()).filter(Boolean))];
+    } else if (targetType === 'subject') {
+      if (!selectedSubjectId) {
+        showToast('Select a subject.', 'warning');
+        return;
+      }
+      if (subjectTargetEmails.length === 0) {
+        showToast('No students or groups are enrolled in this subject yet.', 'warning');
+        return;
+      }
+      finalTargetType = 'students';
+      finalEmails = subjectTargetEmails;
     }
 
     setSubmitting(true);
@@ -60,9 +154,9 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], onClose
       const res = await api.post('/api/assignments', {
         quizId: quiz.id,
         title: title.trim() || quiz.title,
-        targetType,
-        targetGroupIds: targetType === 'groups' ? selectedGroupIds : [],
-        targetEmails: targetType === 'students' ? selectedEmails : [],
+        targetType: finalTargetType,
+        targetGroupIds: finalTargetType === 'groups' ? finalGroupIds : [],
+        targetEmails: finalTargetType === 'students' ? finalEmails : [],
         dueAt: dueAt ? new Date(dueAt).toISOString() : null,
         settings: {
           timeLimitMin: Math.max(0, Number(timeLimitMin || 0)),
@@ -144,9 +238,10 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], onClose
             {/* Audience Target */}
             <div className="space-y-2">
               <span className="block text-xs font-medium">Assign To</span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
                   { id: 'all_roster', label: 'Entire Roster' },
+                  { id: 'subject', label: 'Subject' },
                   { id: 'groups', label: 'Class Groups' },
                   { id: 'students', label: 'Specific Students' },
                 ].map((opt) => (
@@ -165,47 +260,133 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], onClose
                 ))}
               </div>
 
-              {targetType === 'groups' && (
-                <div className="p-3 rounded-lg border max-h-40 overflow-y-auto space-y-1.5" style={{ borderColor: 'var(--eval-border)' }}>
-                  {groups.length === 0 ? (
+              {targetType === 'subject' && (
+                <div className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--eval-border)' }}>
+                  {subjectFolders.length === 0 ? (
                     <p className="text-xs" style={{ color: 'var(--eval-muted)' }}>
-                      No groups created yet. Create class groups in the Roster tab.
+                      No subject folders created yet.
                     </p>
                   ) : (
-                    groups.map((g) => (
-                      <label key={g.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedGroupIds.includes(g.id)}
-                          onChange={() => toggleGroup(g.id)}
-                        />
-                        <span className="font-medium">{g.name}</span>
-                      </label>
-                    ))
+                    <>
+                      <select
+                        value={selectedSubjectId}
+                        onChange={(e) => setSelectedSubjectId(e.target.value)}
+                        className="eval-input h-8 text-xs"
+                        aria-label="Select subject"
+                      >
+                        {subjectFolders.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                        <strong>{subjectTargetEmails.length}</strong> enrolled student(s) in this subject will receive this assignment.
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {targetType === 'groups' && (
+                <div className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--eval-border)' }}>
+                  {groups.length === 0 ? (
+                    <p className="text-xs" style={{ color: 'var(--eval-muted)' }}>
+                      No groups created yet. Create class groups in the Groups tab.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+                          <input
+                            type="search"
+                            value={groupSearch}
+                            onChange={(e) => setGroupSearch(e.target.value)}
+                            placeholder="Search groups..."
+                            className="eval-input h-7 pl-7 text-xs"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedGroupIds(
+                              selectedGroupIds.length === groups.length ? [] : groups.map((g) => g.id),
+                            )
+                          }
+                          className="text-[11px] font-medium hover:underline shrink-0"
+                          style={{ color: 'var(--eval-accent)' }}
+                        >
+                          {selectedGroupIds.length === groups.length ? 'Clear' : 'Select all'}
+                        </button>
+                      </div>
+                      <div className="max-h-36 overflow-y-auto space-y-1.5">
+                        {filteredGroups.map((g) => (
+                          <label key={g.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={selectedGroupIds.includes(g.id)}
+                              onChange={() => toggleGroup(g.id)}
+                            />
+                            <span className="font-medium">{g.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </>
                   )}
                 </div>
               )}
 
               {targetType === 'students' && (
-                <div className="p-3 rounded-lg border max-h-40 overflow-y-auto space-y-1.5" style={{ borderColor: 'var(--eval-border)' }}>
+                <div className="p-3 rounded-lg border space-y-2" style={{ borderColor: 'var(--eval-border)' }}>
                   {rosterEntries.length === 0 ? (
                     <p className="text-xs" style={{ color: 'var(--eval-muted)' }}>
                       No students on your roster yet.
                     </p>
                   ) : (
-                    rosterEntries.map((entry) => (
-                      <label key={entry.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedEmails.includes(entry.studentEmail)}
-                          onChange={() => toggleEmail(entry.studentEmail)}
-                        />
-                        <span className="font-medium">{entry.displayName || entry.studentEmail}</span>
-                        <span className="font-mono text-[11px]" style={{ color: 'var(--eval-muted)' }}>
-                          ({entry.studentEmail})
-                        </span>
-                      </label>
-                    ))
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+                          <input
+                            type="search"
+                            value={studentSearch}
+                            onChange={(e) => setStudentSearch(e.target.value)}
+                            placeholder="Search student name or email..."
+                            className="eval-input h-7 pl-7 text-xs"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const all = rosterEntries.map(normEmail).filter(Boolean);
+                            setSelectedEmails(selectedEmails.length === all.length ? [] : all);
+                          }}
+                          className="text-[11px] font-medium hover:underline shrink-0"
+                          style={{ color: 'var(--eval-accent)' }}
+                        >
+                          {selectedEmails.length === rosterEntries.length ? 'Clear' : `Select all (${rosterEntries.length})`}
+                        </button>
+                      </div>
+                      <div className="max-h-36 overflow-y-auto space-y-1.5">
+                        {filteredStudents.map((entry) => {
+                          const em = normEmail(entry);
+                          return (
+                            <label key={entry.id || em} className="flex items-center gap-2 text-xs cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={selectedEmails.includes(em)}
+                                onChange={() => toggleEmail(em)}
+                              />
+                              <span className="font-medium">{entry.displayName || em}</span>
+                              <span className="font-mono text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                                ({em})
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -300,8 +481,9 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], onClose
 /**
  * Assignments overview & per-student override manager for Teacher Workspace.
  */
-export default function AssignmentPanel({ assignments = [], onRefresh }) {
+export default function AssignmentPanel({ assignments = [], quizzes = [], onAssignQuiz, onRefresh }) {
   const [expandedId, setExpandedId] = useState(assignments[0]?.id || null);
+  const [selectedQuizId, setSelectedQuizId] = useState(quizzes[0]?.id || '');
   const [overrideTarget, setOverrideTarget] = useState(null);
   const [extendedDueAt, setExtendedDueAt] = useState('');
   const [extraAttempts, setExtraAttempts] = useState(1);
@@ -345,20 +527,54 @@ export default function AssignmentPanel({ assignments = [], onRefresh }) {
     return 'eval-badge eval-badge-neutral';
   };
 
+  const activeQuizToAssign = quizzes.find((q) => q.id === selectedQuizId) || quizzes[0] || null;
+
+  const assignBar = quizzes.length > 0 && onAssignQuiz && (
+    <div className="eval-card p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-2 text-xs">
+        <Send className="w-3.5 h-3.5" style={{ color: 'var(--eval-accent)' }} />
+        <span className="font-semibold">Assign a Quiz:</span>
+        <select
+          value={selectedQuizId || activeQuizToAssign?.id || ''}
+          onChange={(e) => setSelectedQuizId(e.target.value)}
+          className="eval-input h-8 text-xs min-w-[200px]"
+          aria-label="Select quiz to assign"
+        >
+          {quizzes.map((q) => (
+            <option key={q.id} value={q.id}>
+              {q.title} ({(q.draftQuestions || []).length} Qs)
+            </option>
+          ))}
+        </select>
+      </div>
+      <button
+        type="button"
+        onClick={() => activeQuizToAssign && onAssignQuiz(activeQuizToAssign)}
+        className="eval-btn-primary h-8 px-3 text-xs"
+      >
+        <Send className="w-3.5 h-3.5" /> Assign Selected Quiz
+      </button>
+    </div>
+  );
+
   if (assignments.length === 0) {
     return (
-      <div className="eval-card p-10 text-center space-y-2">
-        <CalendarClock className="w-6 h-6 mx-auto" style={{ color: 'var(--eval-muted)' }} />
-        <h3 className="text-sm font-semibold">No assignments published yet</h3>
-        <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--eval-muted)' }}>
-          Open any quiz in your Library and click <strong>Assign</strong> to freeze a snapshot and distribute it to your roster or groups.
-        </p>
+      <div className="space-y-4">
+        {assignBar}
+        <div className="eval-card p-10 text-center space-y-2">
+          <CalendarClock className="w-6 h-6 mx-auto" style={{ color: 'var(--eval-muted)' }} />
+          <h3 className="text-sm font-semibold">No assignments published yet</h3>
+          <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--eval-muted)' }}>
+            Select a quiz above or open any quiz in your Library and click <strong>Assign</strong> to freeze a snapshot and distribute it to your roster, subjects, groups, or individual students.
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      {assignBar}
       {assignments.map((asg) => {
         const isExpanded = expandedId === asg.id;
         const completedCount = (asg.studentStatuses || []).filter(

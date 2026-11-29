@@ -16,19 +16,22 @@ import {
   createClassroomTask,
   deleteClassroomTask,
   deleteSubjectMaterial,
+  enrollGroupInSubject,
   enrollStudentsInSubject,
   fetchTeacherClassroomData,
+  getSubjectGroupLinks,
   gradeTaskSubmission,
   unenrollStudentFromSubject,
+  unlinkGroupFromSubject,
 } from '../../lib/classroomService';
 import { compressFileLossless, formatBytes } from '../../lib/fileCompression';
 import { useToast } from '../Toast';
 
-export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [] }) {
+export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [], groups = [], initialFolderId = '' }) {
   const { showToast } = useToast();
   const [classroom, setClassroom] = useState({ ready: true, enrollments: [], materials: [], tasks: [], submissions: [] });
   const [loading, setLoading] = useState(true);
-  const [selectedFolderId, setSelectedFolderId] = useState('');
+  const [selectedFolderId, setSelectedFolderId] = useState(initialFolderId || '');
 
   // Material form
   const [matTitle, setMatTitle] = useState('');
@@ -67,6 +70,11 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
 
   // Enrollment
   const [enrollEmail, setEnrollEmail] = useState('');
+  const [selectedGroupId, setSelectedGroupId] = useState('');
+  const [selectedStudentEmails, setSelectedStudentEmails] = useState([]);
+  const [studentPickerOpen, setStudentPickerOpen] = useState(false);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [groupLinksMap, setGroupLinksMap] = useState(() => getSubjectGroupLinks());
   const [enrolling, setEnrolling] = useState(false);
 
   // Grading state keyed by submission id
@@ -80,10 +88,12 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
   }, [folders]);
 
   useEffect(() => {
-    if (!selectedFolderId && subjectFolders.length > 0) {
+    if (initialFolderId) {
+      setSelectedFolderId(initialFolderId);
+    } else if (!selectedFolderId && subjectFolders.length > 0) {
       setSelectedFolderId(subjectFolders[0].id);
     }
-  }, [subjectFolders, selectedFolderId]);
+  }, [subjectFolders, selectedFolderId, initialFolderId]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -146,6 +156,56 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
       setEnrolling(false);
     }
   };
+
+  const handleEnrollGroup = async () => {
+    if (!selectedFolderId || !selectedGroupId) return;
+    setEnrolling(true);
+    try {
+      const res = await enrollGroupInSubject({
+        folderId: selectedFolderId,
+        groupId: selectedGroupId,
+        groups,
+        rosterEntries,
+      });
+      setGroupLinksMap(getSubjectGroupLinks());
+      const grpName = groups.find((g) => g.id === selectedGroupId)?.name || 'Group';
+      showToast(`Assigned ${grpName} to subject (${res.enrolledCount} student(s) enrolled; future group members auto-enroll).`);
+      setSelectedGroupId('');
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Could not enroll group.', 'error');
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
+  const handleEnrollSelectedStudents = async () => {
+    if (!selectedFolderId || !selectedStudentEmails.length) return;
+    setEnrolling(true);
+    try {
+      await enrollStudentsInSubject({ folderId: selectedFolderId, studentEmails: selectedStudentEmails });
+      showToast(`Enrolled ${selectedStudentEmails.length} student(s) in this subject.`);
+      setSelectedStudentEmails([]);
+      setStudentPickerOpen(false);
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Could not enroll selected students.', 'error');
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
+  const linkedGroupIds = useMemo(
+    () => (Array.isArray(groupLinksMap[selectedFolderId]) ? groupLinksMap[selectedFolderId] : []),
+    [groupLinksMap, selectedFolderId],
+  );
+
+  const filteredRosterForPicker = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    return q
+      ? rosterEntries.filter((r) => `${r.displayName || ''} ${r.studentEmail || r.email || ''}`.toLowerCase().includes(q))
+      : rosterEntries;
+  }, [rosterEntries, studentSearch]);
 
   const handleAddMaterial = async (e) => {
     e.preventDefault();
@@ -265,19 +325,146 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold flex items-center gap-1.5">
             <Users className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
-            Enrolled Students
+            Enrolled Students &amp; Groups
           </h3>
-          {rosterEntries.length > 0 && selectedFolderId && (
+          <div className="flex flex-wrap items-center gap-2">
+            {rosterEntries.length > 0 && selectedFolderId && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setStudentPickerOpen((v) => !v)}
+                  className="eval-btn-secondary h-7 px-2.5 text-[11px] rounded"
+                >
+                  {studentPickerOpen ? 'Hide Student Picker' : 'Select Students'}
+                </button>
+                <button
+                  type="button"
+                  disabled={enrolling}
+                  onClick={handleEnrollAllRoster}
+                  className="eval-btn-secondary h-7 px-2.5 text-[11px] rounded"
+                >
+                  Enroll All Roster ({rosterEntries.length})
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Assign Group to Subject */}
+        {groups.length > 0 && (
+          <div className="flex flex-col sm:flex-row gap-2">
+            <select
+              value={selectedGroupId}
+              onChange={(e) => setSelectedGroupId(e.target.value)}
+              className="eval-input h-8 flex-1 text-xs rounded"
+              aria-label="Assign group to subject"
+            >
+              <option value="">Assign a group to auto-enroll its students…</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
-              disabled={enrolling}
-              onClick={handleEnrollAllRoster}
-              className="eval-btn-secondary h-7 px-2.5 text-[11px] rounded"
+              disabled={enrolling || !selectedFolderId || !selectedGroupId}
+              onClick={handleEnrollGroup}
+              className="eval-btn-secondary h-8 px-3 text-xs rounded shrink-0"
             >
-              Enroll All Roster ({rosterEntries.length})
+              <Users className="h-3.5 w-3.5" /> Enroll Group
             </button>
-          )}
-        </div>
+          </div>
+        )}
+
+        {linkedGroupIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span style={{ color: 'var(--eval-muted)' }}>Linked groups (auto-enroll):</span>
+            {linkedGroupIds.map((gid) => {
+              const g = groups.find((item) => item.id === gid);
+              if (!g) return null;
+              return (
+                <span
+                  key={gid}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border"
+                  style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}
+                >
+                  <span className="font-medium">{g.name}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await enrollGroupInSubject({ folderId: selectedFolderId, groupId: gid, groups, rosterEntries });
+                      showToast(`Synced ${g.name} members.`);
+                      loadData();
+                    }}
+                    className="text-[10px] underline hover:opacity-80"
+                    style={{ color: 'var(--eval-accent)' }}
+                  >
+                    Sync
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlinkGroupFromSubject(selectedFolderId, gid);
+                      setGroupLinksMap(getSubjectGroupLinks());
+                    }}
+                    aria-label={`Unlink ${g.name}`}
+                    className="hover:opacity-70"
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Multi-select Student Picker */}
+        {studentPickerOpen && rosterEntries.length > 0 && (
+          <div className="p-3 rounded border space-y-2" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <input
+                type="search"
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                placeholder="Search students by name or email…"
+                className="eval-input h-7 flex-1 min-w-[180px] text-xs"
+              />
+              <button
+                type="button"
+                disabled={enrolling || !selectedStudentEmails.length}
+                onClick={handleEnrollSelectedStudents}
+                className="eval-btn-primary h-7 px-3 text-[11px] rounded"
+              >
+                Enroll Selected ({selectedStudentEmails.length})
+              </button>
+            </div>
+            <div className="max-h-36 overflow-y-auto space-y-1">
+              {filteredRosterForPicker.map((r) => {
+                const em = String(r.studentEmail || r.email || '').trim().toLowerCase();
+                if (!em) return null;
+                const checked = selectedStudentEmails.includes(em);
+                return (
+                  <label key={r.id || em} className="flex items-center gap-2 text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setSelectedStudentEmails((prev) =>
+                          prev.includes(em) ? prev.filter((x) => x !== em) : [...prev, em],
+                        )
+                      }
+                    />
+                    <span className="font-medium">{r.displayName || em}</span>
+                    <span className="font-mono text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                      ({em})
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleEnrollOne} className="flex flex-col sm:flex-row gap-2">
           <input

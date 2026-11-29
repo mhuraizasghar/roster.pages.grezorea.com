@@ -105,6 +105,7 @@ export default function TeacherWorkspacePage() {
   const [teacherProfile, setTeacherProfile] = useState(() => readStoredTeacherProfile(user));
   const [savingProfile, setSavingProfile] = useState(false);
   const [assignmentMode, setAssignmentMode] = useState('quizzes');
+  const [subjectFolderId, setSubjectFolderId] = useState('');
 
   const [library, setLibrary] = useState({
     folders: [],
@@ -481,6 +482,11 @@ export default function TeacherWorkspacePage() {
                     setInitialRoomQuiz(quiz);
                     setActiveTab('rooms');
                   }}
+                  onManageSubject={(folderId) => {
+                    setSubjectFolderId(folderId);
+                    setAssignmentMode('classroom');
+                    setActiveTab('assignments');
+                  }}
                   view={activeTab}
                 />
               )}
@@ -531,12 +537,16 @@ export default function TeacherWorkspacePage() {
                   {assignmentMode === 'quizzes' ? (
                     <AssignmentPanel
                       assignments={assignments}
+                      quizzes={library.quizzes}
+                      onAssignQuiz={(quiz) => setAssigningQuiz(quiz)}
                       onRefresh={loadAssignments}
                     />
                   ) : (
                     <ClassroomSubjectsPanel
                       folders={library.folders}
                       rosterEntries={roster.entries}
+                      groups={roster.groups}
+                      initialFolderId={subjectFolderId}
                     />
                   )}
                 </div>
@@ -590,6 +600,7 @@ export default function TeacherWorkspacePage() {
           quiz={assigningQuiz}
           groups={roster.groups}
           rosterEntries={roster.entries}
+          folders={library.folders}
           onClose={() => setAssigningQuiz(null)}
           onAssigned={() => loadAssignments()}
         />

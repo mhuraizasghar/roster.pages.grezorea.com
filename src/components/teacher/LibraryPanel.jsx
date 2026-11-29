@@ -19,6 +19,7 @@ import {
   Upload,
   ChevronDown,
   LoaderCircle,
+  Users,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useToast } from '../Toast';
@@ -70,6 +71,7 @@ export default function LibraryPanel({
   onEditQuiz,
   onAssignQuiz,
   onLaunchLive,
+  onManageSubject = null,
   view = 'library',
   initialFolderId = null,
   onFolderChange = null,
@@ -1062,6 +1064,7 @@ export default function LibraryPanel({
                       <span className="eval-badge eval-badge-neutral text-[10px]">{folder.isSubject ? 'Subject' : 'Folder'}</span>
                     </button>
                     <ActionMenu label={`More options for ${folder.name}`} items={[
+                      ...(onManageSubject && (folder.isSubject || !folder.parentId) ? [{label:'Enroll students & groups',icon:Users,onSelect:()=>onManageSubject(folder.id)}] : []),
                       {label:'Rename',icon:Edit3,onSelect:()=>setRenamingFolder({id:folder.id,name:folder.name})},
                       {label:'Move',icon:Move,onSelect:()=>setMovingItem({kind:'folder',id:folder.id,title:folder.name})},
                       {label:'Move to Trash',icon:Trash2,danger:true,onSelect:()=>handleSoftDeleteFolder(folder)},

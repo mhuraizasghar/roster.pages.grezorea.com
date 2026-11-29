@@ -212,3 +212,89 @@ export async function submitStudentTask({ taskId, submissionText = '', submissio
   if (error) throw error;
   return data;
 }
+
+const SUBJECT_GROUPS_KEY = 'roster.subjectGroups.v1';
+
+export function getGroupDescendantIds(groups = [], rootGroupId) {
+  if (!rootGroupId) return [];
+  const result = new Set([rootGroupId]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const g of groups) {
+      if (g.parentId && result.has(g.parentId) && !result.has(g.id)) {
+        result.add(g.id);
+        added = true;
+      }
+    }
+  }
+  return [...result];
+}
+
+export function getSubjectGroupLinks() {
+  try {
+    return JSON.parse(localStorage.getItem(SUBJECT_GROUPS_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+export function setSubjectGroupLinks(nextMap) {
+  try {
+    localStorage.setItem(SUBJECT_GROUPS_KEY, JSON.stringify(nextMap || {}));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function linkGroupToSubject(folderId, groupId) {
+  if (!folderId || !groupId) return;
+  const map = getSubjectGroupLinks();
+  const list = Array.isArray(map[folderId]) ? map[folderId] : [];
+  if (!list.includes(groupId)) {
+    map[folderId] = [...list, groupId];
+    setSubjectGroupLinks(map);
+  }
+}
+
+export function unlinkGroupFromSubject(folderId, groupId) {
+  if (!folderId || !groupId) return;
+  const map = getSubjectGroupLinks();
+  const list = Array.isArray(map[folderId]) ? map[folderId] : [];
+  map[folderId] = list.filter((id) => id !== groupId);
+  setSubjectGroupLinks(map);
+}
+
+export async function enrollGroupInSubject({ folderId, groupId, groups = [], rosterEntries = [] }) {
+  if (!folderId || !groupId) throw new Error('Select both a subject and a group.');
+  linkGroupToSubject(folderId, groupId);
+  const groupIds = new Set(getGroupDescendantIds(groups, groupId));
+  const emails = rosterEntries
+    .filter((entry) => entry.groupId && groupIds.has(entry.groupId))
+    .map((entry) => String(entry.studentEmail || entry.email || '').trim().toLowerCase())
+    .filter(Boolean);
+  if (!emails.length) return { enrolledCount: 0, linked: true };
+  const rows = await enrollStudentsInSubject({ folderId, studentEmails: emails });
+  return { enrolledCount: rows.length || emails.length, linked: true };
+}
+
+export async function syncGroupMembersToLinkedSubjects({ groupId, studentEmails = [], groups = [] }) {
+  if (!groupId || !studentEmails.length || !isSupabaseConfigured || !supabase) return;
+  const map = getSubjectGroupLinks();
+  const folderIds = [];
+  for (const [folderId, linkedGroupIds] of Object.entries(map)) {
+    if (!Array.isArray(linkedGroupIds) || !linkedGroupIds.length) continue;
+    const expanded = new Set();
+    for (const gid of linkedGroupIds) {
+      for (const id of getGroupDescendantIds(groups, gid)) expanded.add(id);
+    }
+    if (expanded.has(groupId)) folderIds.push(folderId);
+  }
+  for (const folderId of folderIds) {
+    try {
+      await enrollStudentsInSubject({ folderId, studentEmails });
+    } catch {
+      // Non-fatal auto-sync
+    }
+  }
+}
