@@ -146,3 +146,5 @@ begin
   );
 end;
 $$;
+
+grant execute on function public.complete_workspace_transfer(uuid) to authenticated;

@@ -523,7 +523,7 @@ export default function GroupManagementPanel({
           <ActionMenu
             label="Group actions"
             trigger={<><FolderPlus className="h-3.5 w-3.5" />Group actions<ChevronDown className="h-3.5 w-3.5" /></>}
-            triggerClassName="inline-flex items-center gap-1.5 h-8 py-1 px-3 text-xs font-medium rounded shrink-0 border transition-colors cursor-pointer bg-[#2c2623] text-[#f2f4f3] border-[#2c2623] hover:bg-[#3d3531]"
+            triggerClassName="inline-flex items-center gap-1.5 h-8 py-1 px-3 text-xs font-medium rounded shrink-0 transition-colors cursor-pointer eval-btn-secondary"
             items={[
               {
                 label: currentGroupId ? 'New subgroup' : 'Create group',
