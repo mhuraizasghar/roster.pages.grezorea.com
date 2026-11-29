@@ -1,20 +1,116 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, FolderPlus, Pencil, Search, Trash2, Users, X } from 'lucide-react';
+import {
+  ChevronRight,
+  Folder,
+  FolderPlus,
+  Home,
+  Move,
+  Pencil,
+  Search,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 import { api } from '../../lib/api';
 import { useToast } from '../Toast';
 import ActionMenu from '../ActionMenu';
 
+const GROUP_ORDER_KEY = 'roster.groups.order.v1';
+
+function DragGrip12() {
+  return (
+    <span
+      className="inline-grid grid-cols-3 gap-[2.5px] p-1 rounded cursor-grab active:cursor-grabbing opacity-55 group-hover:opacity-100 transition-opacity shrink-0"
+      style={{ color: 'var(--eval-muted)' }}
+      aria-hidden="true"
+      title="Drag to reorder or drop into a group"
+    >
+      {Array.from({ length: 12 }).map((_, i) => (
+        <span key={i} className="w-[3px] h-[3px] rounded-full bg-current" />
+      ))}
+    </span>
+  );
+}
+
+function readCustomOrder() {
+  try {
+    return JSON.parse(localStorage.getItem(GROUP_ORDER_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function writeCustomOrder(orderMap) {
+  try {
+    localStorage.setItem(GROUP_ORDER_KEY, JSON.stringify(orderMap));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export default function GroupManagementPanel({ groups = [], entries = [], onRefresh }) {
+  const [currentGroupId, setCurrentGroupId] = useState(null);
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState(() => (Object.keys(readCustomOrder()).length ? 'custom' : 'name'));
+  const [customOrder, setCustomOrder] = useState(() => readCustomOrder());
   const [name, setName] = useState('');
-  const [editingId, setEditingId] = useState('');
-  const [editingName, setEditingName] = useState('');
   const [description, setDescription] = useState('');
-  const [dialog, setDialog] = useState(null);
+  const [editingId, setEditingId] = useState('');
+  const [targetParentId, setTargetParentId] = useState(null);
+  const [dialog, setDialog] = useState(null); // 'create' | 'edit' | null
+  const [movingGroup, setMovingGroup] = useState(null);
   const [deleteId, setDeleteId] = useState('');
-  const [expandedId, setExpandedId] = useState('');
+  const [expandedGroups, setExpandedGroups] = useState(() => new Set());
   const [memberSearch, setMemberSearch] = useState('');
+  const [dragState, setDragState] = useState(null);
+  const [dropTarget, setDropTarget] = useState(null);
   const [busy, setBusy] = useState(false);
   const { showToast } = useToast();
+
+  const breadcrumbs = useMemo(() => {
+    const chain = [];
+    let cursor = currentGroupId;
+    const byId = new Map(groups.map((g) => [g.id, g]));
+    const seen = new Set();
+    while (cursor && byId.has(cursor) && !seen.has(cursor)) {
+      seen.add(cursor);
+      const g = byId.get(cursor);
+      chain.unshift(g);
+      cursor = g.parentId || null;
+    }
+    return chain;
+  }, [groups, currentGroupId]);
+
+  const visibleGroups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q
+      ? groups.filter((g) => `${g.name} ${g.description || ''}`.toLowerCase().includes(q))
+      : groups.filter((g) => (g.parentId || null) === currentGroupId);
+
+    const orderKey = `groups:${currentGroupId || 'root'}`;
+    const savedIds = customOrder[orderKey] || [];
+    const orderIndex = new Map(savedIds.map((id, idx) => [id, idx]));
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'custom' && (orderIndex.has(a.id) || orderIndex.has(b.id))) {
+        const ia = orderIndex.has(a.id) ? orderIndex.get(a.id) : Number.MAX_SAFE_INTEGER;
+        const ib = orderIndex.has(b.id) ? orderIndex.get(b.id) : Number.MAX_SAFE_INTEGER;
+        if (ia !== ib) return ia - ib;
+      }
+      if (sortBy === 'created') {
+        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [groups, currentGroupId, search, sortBy, customOrder]);
+
+  const visibleEntries = useMemo(() => {
+    const query = memberSearch.trim().toLowerCase();
+    if (!query) return entries;
+    return entries.filter((entry) =>
+      `${entry.displayName || ''} ${entry.studentEmail || entry.email || ''}`.toLowerCase().includes(query)
+    );
+  }, [entries, memberSearch]);
 
   const createGroup = async (event) => {
     event.preventDefault();
@@ -22,11 +118,16 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
     if (!cleanName || busy) return;
     setBusy(true);
     try {
-      await api.post('/api/groups', { name: cleanName, description });
+      await api.post('/api/groups', {
+        name: cleanName,
+        description,
+        parentId: targetParentId ?? currentGroupId ?? null,
+      });
       setName('');
       setDescription('');
+      setTargetParentId(null);
       setDialog(null);
-      showToast('Group created.');
+      showToast(targetParentId || currentGroupId ? 'Subgroup created.' : 'Group created.');
       await onRefresh();
     } catch (error) {
       showToast(error.message || 'Could not create group.', 'error');
@@ -35,19 +136,21 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
     }
   };
 
-  const renameGroup = async (groupId) => {
-    const cleanName = editingName.trim();
-    if (!cleanName || busy) return;
+  const updateGroup = async (event) => {
+    event.preventDefault();
+    const cleanName = name.trim();
+    if (!cleanName || !editingId || busy) return;
     setBusy(true);
     try {
-      await api.patch(`/api/groups/${groupId}`, { name: cleanName, description });
+      await api.patch(`/api/groups/${editingId}`, { name: cleanName, description });
       setEditingId('');
-      setEditingName('');
+      setName('');
+      setDescription('');
       setDialog(null);
-      showToast('Group renamed.');
+      showToast('Group updated.');
       await onRefresh();
     } catch (error) {
-      showToast(error.message || 'Could not rename group.', 'error');
+      showToast(error.message || 'Could not update group.', 'error');
     } finally {
       setBusy(false);
     }
@@ -58,6 +161,7 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
     setBusy(true);
     try {
       await api.del(`/api/groups/${groupId}`);
+      if (currentGroupId === groupId) setCurrentGroupId(null);
       setDeleteId('');
       showToast('Group deleted. Students remain on the roster.', 'info');
       await onRefresh();
@@ -67,12 +171,6 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
       setBusy(false);
     }
   };
-
-  const visibleEntries = useMemo(() => {
-    const query = memberSearch.trim().toLowerCase();
-    if (!query) return entries;
-    return entries.filter((entry) => `${entry.displayName || ''} ${entry.studentEmail || entry.email || ''}`.toLowerCase().includes(query));
-  }, [entries, memberSearch]);
 
   const setMembership = async (entry, groupId, checked) => {
     if (busy) return;
@@ -87,92 +185,535 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
     }
   };
 
+  const getDescendantIds = (rootId) => {
+    const descendants = new Set([rootId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      groups.forEach((g) => {
+        if (descendants.has(g.parentId) && !descendants.has(g.id)) {
+          descendants.add(g.id);
+          grew = true;
+        }
+      });
+    }
+    return descendants;
+  };
+
+  const moveGroupToParent = async (group, newParentId, newParentName) => {
+    if (!group || group.id === newParentId) return;
+    try {
+      if (newParentId) {
+        const descendants = getDescendantIds(group.id);
+        if (descendants.has(newParentId)) {
+          throw new Error('A group cannot be moved inside itself or one of its subgroups.');
+        }
+      }
+      await api.patch(`/api/groups/${group.id}`, { parentId: newParentId || null });
+      showToast(newParentName ? `Moved "${group.name}" into "${newParentName}".` : `Moved "${group.name}" to All Groups.`);
+      await onRefresh();
+    } catch (err) {
+      showToast(err.message || 'Could not move group.', 'error');
+    }
+  };
+
+  const reorderVisibleGroups = (draggedId, targetId, position) => {
+    if (!draggedId || !targetId || draggedId === targetId) return;
+    const ids = visibleGroups.map((g) => g.id);
+    const fromIdx = ids.indexOf(draggedId);
+    let toIdx = ids.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    ids.splice(fromIdx, 1);
+    toIdx = ids.indexOf(targetId);
+    const insertIdx = position === 'after' ? toIdx + 1 : toIdx;
+    ids.splice(insertIdx, 0, draggedId);
+    const orderKey = `groups:${currentGroupId || 'root'}`;
+    const nextOrder = { ...customOrder, [orderKey]: ids };
+    setCustomOrder(nextOrder);
+    writeCustomOrder(nextOrder);
+    if (sortBy !== 'custom') setSortBy('custom');
+  };
+
+  const toggleExpand = (groupId) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  };
+
+  const getDraggedGroup = (e) => {
+    if (dragState) return dragState;
+    try {
+      const raw = e.dataTransfer.getData('application/json');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+
   return (
     <section className="space-y-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold inline-flex items-center gap-2">
-            <Users className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} /> Groups &amp; Sections
-          </h2>
-          <p className="mt-1 text-xs" style={{ color: 'var(--eval-muted)' }}>
-            Organize the student roster into teaching groups. Assignments can target a whole group.
-          </p>
+      {/* Compact Library-style Header & Controls */}
+      <div className="eval-card p-2 sm:p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold inline-flex items-center gap-1.5">
+              <Users className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
+              Groups &amp; Sections
+            </h2>
+            <p className="mt-0.5 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+              Organize students into groups and nested subgroups. Drag to reorder or drop into a group.
+            </p>
+          </div>
+          <span className="eval-badge eval-badge-neutral text-[11px]">
+            {groups.length} groups · {entries.length} students
+          </span>
         </div>
-        <span className="eval-badge eval-badge-neutral">{groups.length} groups · {entries.length} students</span>
-      </header>
 
-      <div className="flex justify-end"><button type="button" onClick={()=>{setName('');setDescription('');setEditingId('');setDialog('create')}} className="eval-btn-primary py-2 px-3 text-xs"><FolderPlus className="h-3.5 w-3.5"/>Create group</button></div>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+            <input
+              type="text"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search groups or subgroups…"
+              aria-label="Search groups"
+              className="eval-input w-full pl-8 py-2 text-xs"
+            />
+          </div>
+          <select
+            value={sortBy}
+            onChange={(event) => setSortBy(event.target.value)}
+            aria-label="Sort groups"
+            className="eval-input py-2 text-xs lg:w-48"
+          >
+            <option value="custom">Sort: Custom Order</option>
+            <option value="name">Sort: Name</option>
+            <option value="created">Sort: Created Date</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              setName('');
+              setDescription('');
+              setEditingId('');
+              setTargetParentId(currentGroupId);
+              setDialog('create');
+            }}
+            className="eval-btn-primary py-2 px-3 text-xs shrink-0"
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+            {currentGroupId ? 'New subgroup' : 'Create group'}
+          </button>
+        </div>
+      </div>
 
-      <div className="eval-card overflow-hidden">
-        {groups.length === 0 ? (
-          <div className="p-8 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
-            No groups yet. Create a group, then open it to add students directly.
+      {/* Breadcrumbs */}
+      {!search && (
+        <nav aria-label="Group breadcrumbs" className="flex flex-wrap items-center gap-1.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setCurrentGroupId(null)}
+            onDragOver={(e) => {
+              if (!dragState) return;
+              e.preventDefault();
+              setDropTarget({ kind: 'breadcrumb', id: null, mode: 'inside' });
+            }}
+            onDragLeave={() => {
+              if (dropTarget?.kind === 'breadcrumb' && dropTarget.id === null) setDropTarget(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const dragged = getDraggedGroup(e);
+              setDropTarget(null);
+              setDragState(null);
+              if (dragged) moveGroupToParent(dragged, null, null);
+            }}
+            className={`eval-btn-ghost py-1 px-2 text-xs rounded-md transition-colors ${dropTarget?.kind === 'breadcrumb' && dropTarget.id === null ? 'ring-2 ring-[var(--eval-accent)] bg-[var(--eval-surface-muted)]' : ''}`}
+            style={!currentGroupId ? { color: 'var(--eval-ink)', fontWeight: 600 } : undefined}
+          >
+            <Home className="w-3.5 h-3.5" />
+            All Groups
+          </button>
+          {breadcrumbs.map((crumb, idx) => (
+            <React.Fragment key={crumb.id}>
+              <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--eval-muted)' }} />
+              <button
+                type="button"
+                onClick={() => setCurrentGroupId(crumb.id)}
+                onDragOver={(e) => {
+                  if (!dragState || dragState.id === crumb.id) return;
+                  e.preventDefault();
+                  setDropTarget({ kind: 'breadcrumb', id: crumb.id, mode: 'inside' });
+                }}
+                onDragLeave={() => {
+                  if (dropTarget?.kind === 'breadcrumb' && dropTarget.id === crumb.id) setDropTarget(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const dragged = getDraggedGroup(e);
+                  setDropTarget(null);
+                  setDragState(null);
+                  if (dragged) moveGroupToParent(dragged, crumb.id, crumb.name);
+                }}
+                className={`eval-btn-ghost py-1 px-2 text-xs rounded-md transition-colors ${dropTarget?.kind === 'breadcrumb' && dropTarget.id === crumb.id ? 'ring-2 ring-[var(--eval-accent)] bg-[var(--eval-surface-muted)]' : ''}`}
+                style={idx === breadcrumbs.length - 1 ? { color: 'var(--eval-ink)', fontWeight: 600 } : undefined}
+              >
+                {crumb.name}
+              </button>
+            </React.Fragment>
+          ))}
+        </nav>
+      )}
+
+      {/* Compact Library-style Rows */}
+      <div className="eval-card overflow-hidden divide-y" style={{ borderColor: 'var(--eval-border)' }}>
+        {visibleGroups.length === 0 ? (
+          <div className="p-10 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
+            {search
+              ? 'No matching groups or subgroups.'
+              : currentGroupId
+                ? 'No subgroups in this group yet. Create a subgroup or drag an existing group here.'
+                : 'No groups yet. Create a group, then open or expand it to add subgroups and students.'}
           </div>
         ) : (
-          <ul className="divide-y" style={{ borderColor: 'var(--eval-border)' }}>
-            {groups.map((group) => {
-              const memberCount = entries.filter((entry) => entry.groupId === group.id).length;
-              const expanded = expandedId === group.id;
-              return (
-                <li key={group.id} className="px-3 py-2">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1 flex items-center gap-2">
-                    {editingId !== group.id && <button type="button" onClick={() => setExpandedId(expanded ? '' : group.id)} className="eval-btn-ghost p-1" aria-label={`${expanded ? 'Collapse' : 'Expand'} ${group.name}`}>
-                      {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                    </button>}
-                    <div className="min-w-0"><button type="button" onClick={() => setExpandedId(expanded ? '' : group.id)} className="truncate text-left text-sm font-medium hover:underline">{group.name}</button><div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{memberCount} students{group.createdAt ? ` · Created ${new Date(group.createdAt).toLocaleDateString()}` : ''}{group.description ? ` · ${group.description}` : ''}</div></div>
-                  </div>
-                    <div className="flex items-center gap-1">
-                      {deleteId === group.id ? (
-                        <>
-                          <span className="mr-1 text-[11px]" style={{ color: 'var(--eval-muted)' }}>Remove group?</span>
-                          <button type="button" disabled={busy} onClick={() => deleteGroup(group.id)} className="eval-btn-primary py-1.5 px-2.5 text-[11px]">Delete</button>
-                          <button type="button" onClick={() => setDeleteId('')} className="eval-btn-ghost p-2" aria-label="Cancel delete"><X className="h-3.5 w-3.5" /></button>
-                        </>
-                      ) : (
-                        <>
-                          <ActionMenu label={`Options for ${group.name}`} items={[
-                            {label:'Edit group',icon:Pencil,onSelect:()=>{setName(group.name);setDescription(group.description||'');setEditingId(group.id);setEditingName(group.name);setDialog('edit')}},
-                            {label:'Delete group',icon:Trash2,danger:true,onSelect:()=>setDeleteId(group.id)},
-                          ]}/>
-                        </>
+          visibleGroups.map((group) => {
+            const subgroupCount = groups.filter((g) => g.parentId === group.id).length;
+            const memberCount = entries.filter((entry) => entry.groupId === group.id).length;
+            const expanded = expandedGroups.has(group.id);
+            const isDraggingThis = dragState?.id === group.id;
+            const isTarget = dropTarget?.kind === 'group' && dropTarget.id === group.id;
+            const targetMode = isTarget ? dropTarget.mode : null;
+
+            return (
+              <div key={group.id}>
+                <div
+                  draggable
+                  onDragStart={(e) => {
+                    setDragState(group);
+                    e.dataTransfer.effectAllowed = 'move';
+                    try {
+                      e.dataTransfer.setData('application/json', JSON.stringify(group));
+                      e.dataTransfer.setData('text/plain', group.name);
+                    } catch {
+                      // Ignore dataTransfer restriction
+                    }
+                  }}
+                  onDragEnd={() => {
+                    setDragState(null);
+                    setDropTarget(null);
+                  }}
+                  onDragOver={(e) => {
+                    if (!dragState || dragState.id === group.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const ratio = (e.clientY - rect.top) / Math.max(rect.height, 1);
+                    const mode = ratio < 0.25 ? 'before' : ratio > 0.75 ? 'after' : 'inside';
+                    setDropTarget({ kind: 'group', id: group.id, mode });
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget) && isTarget) {
+                      setDropTarget(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const dragged = getDraggedGroup(e);
+                    const mode = targetMode || 'inside';
+                    setDropTarget(null);
+                    setDragState(null);
+                    if (!dragged || dragged.id === group.id) return;
+                    if (mode === 'inside') {
+                      moveGroupToParent(dragged, group.id, group.name);
+                    } else {
+                      reorderVisibleGroups(dragged.id, group.id, mode);
+                    }
+                  }}
+                  className={`group relative flex flex-wrap items-center gap-2 px-3 py-2 transition-colors ${isDraggingThis ? 'opacity-45' : ''} ${targetMode === 'inside' ? 'bg-[var(--eval-surface-muted)] ring-2 ring-inset ring-[var(--eval-accent)]' : ''}`}
+                  style={{
+                    borderTop: targetMode === 'before' ? '2px solid var(--eval-accent)' : undefined,
+                    borderBottom: targetMode === 'after' ? '2px solid var(--eval-accent)' : undefined,
+                  }}
+                >
+                  <DragGrip12 />
+
+                  <button
+                    type="button"
+                    aria-label={`${expanded ? 'Collapse' : 'Expand'} ${group.name}`}
+                    onClick={() => toggleExpand(group.id)}
+                    className="p-1"
+                  >
+                    <ChevronRight
+                      className={`h-4 w-4 transition-transform ${expanded ? 'rotate-90' : ''}`}
+                      style={{ color: 'var(--eval-muted)' }}
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch('');
+                      setCurrentGroupId(group.id);
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  >
+                    <Folder className="h-5 w-5 shrink-0" style={{ color: 'var(--eval-accent)' }} />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      {group.name}
+                      {group.description && (
+                        <span className="ml-2 text-[11px] font-normal" style={{ color: 'var(--eval-muted)' }}>
+                          · {group.description}
+                        </span>
                       )}
+                    </span>
+                    {targetMode === 'inside' && (
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded" style={{ color: 'var(--eval-accent)' }}>
+                        Drop to make subgroup
+                      </span>
+                    )}
+                    <span className="hidden text-[11px] sm:inline" style={{ color: 'var(--eval-muted)' }}>
+                      {subgroupCount > 0 ? `${subgroupCount} subgroups · ` : ''}
+                      {memberCount} students
+                    </span>
+                    <span className="eval-badge eval-badge-neutral text-[10px]">
+                      {group.parentId ? 'Subgroup' : 'Group'}
+                    </span>
+                  </button>
+
+                  {deleteId === group.id ? (
+                    <div className="flex items-center gap-1">
+                      <span className="mr-1 text-[11px]" style={{ color: 'var(--eval-muted)' }}>Remove?</span>
+                      <button type="button" disabled={busy} onClick={() => deleteGroup(group.id)} className="eval-btn-primary py-1 px-2 text-[11px]">
+                        Delete
+                      </button>
+                      <button type="button" onClick={() => setDeleteId('')} className="eval-btn-ghost p-1.5" aria-label="Cancel delete">
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                  </div>
-                  {expanded && editingId !== group.id && (
-                      <div className="mt-3 border-t pt-3 space-y-3" style={{ borderColor: 'var(--eval-border)' }}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="text-xs font-semibold">Group members</div>
-                          <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>Select students to add or remove from this group.</div>
+                  ) : (
+                    <ActionMenu
+                      label={`Options for ${group.name}`}
+                      items={[
+                        { label: expanded ? 'Hide members' : 'Manage members', icon: Users, onSelect: () => toggleExpand(group.id) },
+                        {
+                          label: 'New subgroup',
+                          icon: FolderPlus,
+                          onSelect: () => {
+                            setName('');
+                            setDescription('');
+                            setEditingId('');
+                            setTargetParentId(group.id);
+                            setDialog('create');
+                          },
+                        },
+                        {
+                          label: 'Edit group',
+                          icon: Pencil,
+                          onSelect: () => {
+                            setName(group.name);
+                            setDescription(group.description || '');
+                            setEditingId(group.id);
+                            setDialog('edit');
+                          },
+                        },
+                        { label: 'Move', icon: Move, onSelect: () => setMovingGroup(group) },
+                        { label: 'Delete group', icon: Trash2, danger: true, onSelect: () => setDeleteId(group.id) },
+                      ]}
+                    />
+                  )}
+                </div>
+
+                {/* Inline Expanded Subgroups & Student Members */}
+                {expanded && (
+                  <div className="ml-8 mr-3 mb-3 pl-4 border-l space-y-3 pt-2" style={{ borderColor: 'var(--eval-border)' }}>
+                    {subgroupCount > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--eval-muted)' }}>
+                          Subgroups ({subgroupCount})
                         </div>
-                        <div className="relative w-full sm:w-64">
-                          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
-                          <input value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} className="eval-input w-full py-1.5 pl-8 text-xs" placeholder="Filter students" aria-label="Filter students in group manager" />
+                        <div className="space-y-1">
+                          {groups
+                            .filter((sub) => sub.parentId === group.id)
+                            .map((sub) => {
+                              const subMembers = entries.filter((e) => e.groupId === sub.id).length;
+                              return (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSearch('');
+                                    setCurrentGroupId(sub.id);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-2 py-1.5 rounded text-left text-xs hover:bg-[var(--eval-bg)]"
+                                >
+                                  <Folder className="h-3.5 w-3.5" style={{ color: 'var(--eval-accent)' }} />
+                                  <span className="font-medium truncate flex-1">{sub.name}</span>
+                                  <span className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{subMembers} students</span>
+                                </button>
+                              );
+                            })}
                         </div>
                       </div>
-                      {visibleEntries.length ? (
-                        <div className="max-h-72 overflow-y-auto divide-y rounded-lg" style={{ border: '1px solid var(--eval-border)', borderColor: 'var(--eval-border)' }}>
-                          {visibleEntries.map((entry) => {
-                            const email = entry.studentEmail || entry.email || '';
-                            const member = entry.groupId === group.id;
-                            return <label key={entry.id} className="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-xs hover:bg-[var(--eval-bg)]">
-                              <input type="checkbox" checked={member} disabled={busy} onChange={(event) => setMembership(entry, group.id, event.target.checked)} />
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold">Group members ({memberCount})</div>
+                        <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                          Select students to add or remove from {group.name}.
+                        </div>
+                      </div>
+                      <div className="relative w-full sm:w-56">
+                        <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+                        <input
+                          value={memberSearch}
+                          onChange={(event) => setMemberSearch(event.target.value)}
+                          className="eval-input w-full py-1.5 pl-8 text-xs"
+                          placeholder="Filter students"
+                          aria-label="Filter students in group manager"
+                        />
+                      </div>
+                    </div>
+
+                    {visibleEntries.length ? (
+                      <div className="max-h-60 overflow-y-auto divide-y rounded-lg" style={{ border: '1px solid var(--eval-border)', borderColor: 'var(--eval-border)' }}>
+                        {visibleEntries.map((entry) => {
+                          const email = entry.studentEmail || entry.email || '';
+                          const member = entry.groupId === group.id;
+                          return (
+                            <label key={entry.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-xs hover:bg-[var(--eval-bg)]">
+                              <input
+                                type="checkbox"
+                                checked={member}
+                                disabled={busy}
+                                onChange={(event) => setMembership(entry, group.id, event.target.checked)}
+                              />
                               <span className="min-w-0 flex-1 truncate font-medium">{entry.displayName || email}</span>
                               <span className="truncate font-mono text-[11px]" style={{ color: 'var(--eval-muted)' }}>{email}</span>
-                            </label>;
-                          })}
-                        </div>
-                      ) : <p className="py-4 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>No students match this filter.</p>}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="py-3 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
+                        No students match this filter.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
-      {dialog && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"><form onSubmit={async(e)=>{if(dialog==='create') await createGroup(e); else {e.preventDefault(); await renameGroup(editingId)}}} className="w-full max-w-md bg-[var(--eval-bg)] p-5 space-y-3" role="dialog" aria-modal="true" aria-labelledby="group-dialog-title"><div><h3 id="group-dialog-title" className="font-semibold">{dialog==='create'?'Create group':'Edit group'}</h3><p className="mt-1 text-xs" style={{color:'var(--eval-muted)'}}>Organize students for assignments and classroom access.</p></div><label className="block text-xs">Group name<input className="eval-input mt-1 w-full text-xs" value={dialog==='edit'?editingName:name} onChange={e=>dialog==='edit'?setEditingName(e.target.value):setName(e.target.value)} maxLength={80} required autoFocus/></label><label className="block text-xs">Description <span style={{color:'var(--eval-muted)'}}>(optional)</span><textarea className="eval-input mt-1 w-full text-xs" rows={3} value={description} onChange={e=>setDescription(e.target.value)} maxLength={300} placeholder="Course, section, or term"/></label><div className="flex justify-end gap-2"><button type="button" onClick={()=>{setDialog(null);setEditingId('')}} className="eval-btn-secondary py-2 text-xs">Cancel</button><button type="submit" disabled={busy} className="eval-btn-primary py-2 text-xs">{dialog==='create'?'Create group':'Save changes'}</button></div></form></div>}
+
+      {/* Create / Edit Group Dialog */}
+      {dialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4">
+          <form
+            onSubmit={dialog === 'create' ? createGroup : updateGroup}
+            className="eval-card w-full max-w-md bg-[var(--eval-bg)] p-5 space-y-3"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="group-dialog-title"
+          >
+            <div>
+              <h3 id="group-dialog-title" className="font-semibold">
+                {dialog === 'edit' ? 'Edit group' : targetParentId ? 'Create subgroup' : 'Create group'}
+              </h3>
+              <p className="mt-1 text-xs" style={{ color: 'var(--eval-muted)' }}>
+                Organize students into groups and nested subgroups for assignments.
+              </p>
+            </div>
+            <label className="block text-xs">
+              Group name
+              <input
+                className="eval-input mt-1 w-full text-xs"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={80}
+                required
+                autoFocus
+              />
+            </label>
+            <label className="block text-xs">
+              Description <span style={{ color: 'var(--eval-muted)' }}>(optional)</span>
+              <textarea
+                className="eval-input mt-1 w-full text-xs"
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                maxLength={300}
+                placeholder="Course, section, or term"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDialog(null);
+                  setEditingId('');
+                  setTargetParentId(null);
+                }}
+                className="eval-btn-secondary py-2 text-xs"
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className="eval-btn-primary py-2 text-xs">
+                {dialog === 'edit' ? 'Save changes' : targetParentId ? 'Create subgroup' : 'Create group'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Move Group Modal */}
+      {movingGroup && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="eval-card p-6 max-w-sm w-full space-y-4">
+            <h3 className="text-base font-semibold">Move &ldquo;{movingGroup.name}&rdquo;</h3>
+            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              <button
+                type="button"
+                onClick={async () => {
+                  await moveGroupToParent(movingGroup, null, null);
+                  setMovingGroup(null);
+                }}
+                className="w-full text-left px-3 py-2 rounded-lg border text-xs hover:bg-[var(--eval-surface-muted)]"
+                style={{ borderColor: 'var(--eval-border)' }}
+              >
+                Root (All Groups)
+              </button>
+              {groups
+                .filter((g) => !getDescendantIds(movingGroup.id).has(g.id))
+                .map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={async () => {
+                      await moveGroupToParent(movingGroup, g.id, g.name);
+                      setMovingGroup(null);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg border text-xs hover:bg-[var(--eval-surface-muted)] flex items-center gap-2"
+                    style={{ borderColor: 'var(--eval-border)' }}
+                  >
+                    <Folder className="w-3.5 h-3.5" style={{ color: 'var(--eval-accent)' }} />
+                    {g.name}
+                  </button>
+                ))}
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setMovingGroup(null)} className="eval-btn-secondary text-xs">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

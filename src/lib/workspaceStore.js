@@ -606,7 +606,7 @@ export async function workspaceRequest(method, path, body = {}) {
           supabase.from('roster_entries').select('*').eq('teacher_id', profileId).order('created_at', { ascending: false }),
         ]);
         if (!groupsResult.error && !rosterResult.error) {
-          const groups = (groupsResult.data || []).map((group) => ({ id: group.id, name: group.name, description: group.description || '', createdAt: group.created_at }));
+          const groups = (groupsResult.data || []).map((group) => ({ id: group.id, name: group.name, description: group.description || '', parentId: group.parent_id || null, createdAt: group.created_at }));
           const entries = (rosterResult.data || []).map((entry) => ({ id: entry.id, studentEmail: entry.student_email, email: entry.student_email, displayName: entry.display_name || '', groupId: entry.group_id, status: entry.status, createdAt: entry.created_at, updatedAt: entry.updated_at }));
           return data({ entries, groups });
         }
@@ -771,27 +771,46 @@ export async function workspaceRequest(method, path, body = {}) {
 
   if (method === 'PATCH' && path.startsWith('/api/groups/')) {
     const groupId = path.split('/').pop();
-    const name = String(body.name || '').trim().slice(0, 80);
-    if (!name) throw new Error('Group name is required.');
+    const hasName = body.name !== undefined;
+    const name = hasName ? String(body.name || '').trim().slice(0, 80) : undefined;
+    if (hasName && !name) throw new Error('Group name is required.');
     const hasDescription = body.description !== undefined;
     const description = hasDescription ? String(body.description || '').trim().slice(0, 300) : undefined;
+    const hasParent = body.parentId !== undefined;
+    const parentId = hasParent ? (body.parentId || null) : undefined;
+    if (parentId && parentId === groupId) throw new Error('A group cannot be its own parent.');
     if (isSupabaseConfigured && supabase) {
       const profileId = await getTeacherProfileId();
       if (!profileId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
-      const values = { name, ...(hasDescription ? { description } : {}) };
+      const values = {
+        ...(hasName ? { name } : {}),
+        ...(hasDescription ? { description } : {}),
+        ...(hasParent ? { parent_id: parentId } : {}),
+      };
       let { data: updated, error } = await supabase.from('groups').update(values).eq('id', groupId).eq('teacher_id', profileId).select('*').maybeSingle();
-      if (error && hasDescription && isMissingColumnError(error, 'description')) {
-        ({ data: updated, error } = await supabase.from('groups').update({ name }).eq('id', groupId).eq('teacher_id', profileId).select('*').maybeSingle());
+      if (error && (isMissingColumnError(error, 'description') || isMissingColumnError(error, 'parent_id'))) {
+        if (hasParent && isMissingColumnError(error, 'parent_id') && !hasName && !hasDescription) {
+          throw new Error('Subgroups require running the 010_group_subgroups.sql migration in Supabase.');
+        }
+        const fallbackValues = {
+          ...(hasName ? { name } : {}),
+          ...(!isMissingColumnError(error, 'description') && hasDescription ? { description } : {}),
+          ...(!isMissingColumnError(error, 'parent_id') && hasParent ? { parent_id: parentId } : {}),
+        };
+        if (Object.keys(fallbackValues).length) {
+          ({ data: updated, error } = await supabase.from('groups').update(fallbackValues).eq('id', groupId).eq('teacher_id', profileId).select('*').maybeSingle());
+        }
       }
       if (error?.code === '23505') throw new Error('A group with this name already exists.');
       if (error) throw error;
       if (!updated) throw new Error('Group not found.');
-      return data({ group: { id: updated.id, name: updated.name, description: updated.description ?? (description || ''), createdAt: updated.created_at } });
+      return data({ group: { id: updated.id, name: updated.name, description: updated.description ?? (description || ''), parentId: updated.parent_id ?? null, createdAt: updated.created_at } });
     }
     const group = state.groups.find((item) => item.id === groupId);
     if (!group) return Promise.reject(new Error('Group not found'));
-    group.name = name;
+    if (hasName) group.name = name;
     if (hasDescription) group.description = description;
+    if (hasParent) group.parentId = parentId;
     write(state);
     return data({ group });
   }
@@ -816,18 +835,29 @@ export async function workspaceRequest(method, path, body = {}) {
     const name = String(body.name || '').trim().slice(0, 80);
     if (!name) throw new Error('Group name is required.');
     const description = String(body.description || '').trim().slice(0, 300);
+    const parentId = body.parentId || null;
     if (isSupabaseConfigured && supabase) {
       const profileId = await getTeacherProfileId();
       if (!profileId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
-      let { data: created, error } = await supabase.from('groups').insert({ teacher_id: profileId, name, description }).select('*').single();
-      if (error && isMissingColumnError(error, 'description')) {
-        ({ data: created, error } = await supabase.from('groups').insert({ teacher_id: profileId, name }).select('*').single());
+      const insertRow = { teacher_id: profileId, name, description, ...(parentId ? { parent_id: parentId } : {}) };
+      let { data: created, error } = await supabase.from('groups').insert(insertRow).select('*').single();
+      if (error && (isMissingColumnError(error, 'description') || isMissingColumnError(error, 'parent_id'))) {
+        if (parentId && isMissingColumnError(error, 'parent_id')) {
+          throw new Error('Subgroups require running the 010_group_subgroups.sql migration in Supabase.');
+        }
+        const fallbackRow = {
+          teacher_id: profileId,
+          name,
+          ...(!isMissingColumnError(error, 'description') ? { description } : {}),
+          ...(parentId && !isMissingColumnError(error, 'parent_id') ? { parent_id: parentId } : {}),
+        };
+        ({ data: created, error } = await supabase.from('groups').insert(fallbackRow).select('*').single());
       }
       if (error?.code === '23505') throw new Error('A group with this name already exists.');
       if (error) throw error;
-      return data({ group: { id: created.id, name: created.name, description: created.description ?? description, createdAt: created.created_at } });
+      return data({ group: { id: created.id, name: created.name, description: created.description ?? description, parentId: created.parent_id ?? null, createdAt: created.created_at } });
     }
-    const group = { id: uid('group'), name, description, createdAt: iso() }; state.groups.push(group); write(state); return data({ group });
+    const group = { id: uid('group'), name, description, parentId, createdAt: iso() }; state.groups.push(group); write(state); return data({ group });
   }
 
   if (method === 'POST' && path === '/api/roster') {
