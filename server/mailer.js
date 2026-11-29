@@ -22,7 +22,7 @@ function resolveMailerConfig(overrides = {}) {
     overrides.fromEmail ??
     process.env.RESEND_EMAIL ??
     process.env.VITE_RESEND_EMAIL ??
-    'noreply@pages.grezorea.com';
+    'noreply@grezorea.com';
   const appUrl = (
     overrides.appUrl ??
     process.env.PUBLIC_APP_URL ??

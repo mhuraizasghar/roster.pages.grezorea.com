@@ -28,7 +28,7 @@ function escapeHtml(value) {
 
 function resolveResendConfig() {
   const apiKey = String(process.env.RESEND_API_KEY || process.env.VITE_RESEND_API_KEY || '').trim();
-  const fromEmail = String(process.env.RESEND_EMAIL || process.env.VITE_RESEND_EMAIL || 'noreply@pages.grezorea.com').trim();
+  const fromEmail = String(process.env.RESEND_EMAIL || process.env.VITE_RESEND_EMAIL || 'noreply@grezorea.com').trim();
   const appUrl = String(process.env.PUBLIC_APP_URL || 'https://roster.pages.grezorea.com').replace(/\/+$/, '');
   const isConfigured = Boolean(apiKey) && !apiKey.includes('[YOUR-');
   return { apiKey, fromEmail, from: `Roster <${fromEmail}>`, appUrl, isConfigured };
@@ -268,12 +268,25 @@ async function sendResendEmail({ to, subject, html, text }) {
   if (!cfg.isConfigured) {
     return { sent: false, skipped: true, reason: 'RESEND_API_KEY not configured' };
   }
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: cfg.from, to: Array.isArray(to) ? to : [to], subject, html, text }),
-  });
-  const data = await response.json().catch(() => ({}));
+  const postEmail = async (fromAddress) => {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: fromAddress, to: Array.isArray(to) ? to : [to], subject, html, text }),
+    });
+    const data = await response.json().catch(() => ({}));
+    return { response, data };
+  };
+  let { response, data } = await postEmail(cfg.from);
+  if (!response.ok && response.status === 403 && /domain is not verified/i.test(data.message || '')) {
+    const [localPart = 'noreply', domainPart = ''] = cfg.fromEmail.split('@');
+    const domainParts = domainPart.split('.');
+    if (domainParts.length > 2) {
+      const fallbackFrom = `Roster <${localPart}@${domainParts.slice(-2).join('.')}>`;
+      ({ response, data } = await postEmail(fallbackFrom));
+      if (response.ok) return { sent: true, id: data.id || null, from: fallbackFrom };
+    }
+  }
   if (!response.ok) {
     return { sent: false, status: response.status, error: data.message || 'Resend rejected request' };
   }
