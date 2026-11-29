@@ -315,7 +315,7 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
                       : { color: 'var(--eval-muted)' }
                   }
                 >
-                  {st === 'pending' ? 'Invited' : st === 'active' ? 'Verified' : 'All'}
+                  {st === 'pending' ? 'Invited' : st === 'active' ? 'Joined' : 'All'}
                 </button>
               ))}
             </div>
@@ -433,7 +433,7 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
                         {entry.status === 'active' ? (
                           <>
                             <ShieldCheck className="w-3 h-3" />
-                            Verified
+                            Joined
                           </>
                         ) : (
                           'Invited'

@@ -36,7 +36,8 @@ export default function StudentDashboardPage() {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const [data, setData] = useState({ liveRooms: [], assignments: [], results: [] });
+  const [data, setData] = useState({ liveRooms: [], assignments: [], results: [], pendingInvitations: [], activeRosterCount: 0 });
+  const [acceptingInvite, setAcceptingInvite] = useState(false);
   const [classroom, setClassroom] = useState({ ready: false, subjects: [], materials: [], tasks: [], submissions: [] });
   const [selectedSubjectId, setSelectedSubjectId] = useState(null);
   const [taskDrafts, setTaskDrafts] = useState({});
@@ -56,6 +57,8 @@ export default function StudentDashboardPage() {
         liveRooms: res.liveRooms || [],
         assignments: res.assignments || [],
         results: res.results || [],
+        pendingInvitations: res.pendingInvitations || [],
+        activeRosterCount: Number(res.activeRosterCount ?? 0),
       });
       setClassroom(clsRes);
       if (clsRes.subjects?.length && !selectedSubjectId) {
@@ -84,6 +87,19 @@ export default function StudentDashboardPage() {
   const handleLogout = async () => {
     await logout();
     navigate('/');
+  };
+
+  const handleAcceptInvitations = async () => {
+    setAcceptingInvite(true);
+    try {
+      await api.post('/api/student/accept-invitations', {});
+      showToast('Invitation accepted. Welcome to your classroom!');
+      await loadDashboard();
+    } catch (err) {
+      showToast(err.message || 'Could not accept invitation.', 'error');
+    } finally {
+      setAcceptingInvite(false);
+    }
   };
 
   const statusBadge = (status) => {
@@ -169,6 +185,46 @@ export default function StudentDashboardPage() {
   const showRooms = activeSection === 'overview' || activeSection === 'rooms';
   const showAssignments = activeSection === 'overview' || activeSection === 'assignments';
   const showResults = activeSection === 'overview' || activeSection === 'results';
+
+  const inviterNames = data.pendingInvitations
+    .map((inv) => inv.teacherName)
+    .filter(Boolean)
+    .join(', ');
+
+  if (!loading && data.pendingInvitations.length > 0 && data.activeRosterCount === 0) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center px-4">
+        <div className="eval-card w-full max-w-md p-5 space-y-4">
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-widest" style={{ color: 'var(--eval-accent)' }}>
+              Workspace Invitation
+            </div>
+            <h1 className="text-base font-semibold">You are invited to the roster</h1>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--eval-muted)' }}>
+              <strong>{inviterNames || 'An instructor'}</strong> invited <span className="font-mono">{user?.email}</span>. Accept the invitation to continue to your classroom dashboard.
+            </p>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="eval-btn-ghost h-8 px-3 text-xs"
+            >
+              Sign out
+            </button>
+            <button
+              type="button"
+              disabled={acceptingInvite}
+              onClick={handleAcceptInvitations}
+              className="eval-btn-primary h-8 px-4 text-xs"
+            >
+              {acceptingInvite ? 'Accepting...' : 'Accept Invitation'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -282,6 +338,21 @@ export default function StudentDashboardPage() {
 
         {/* Right Content Area */}
         <div className="lg:col-span-9 space-y-6">
+          {data.pendingInvitations.length > 0 && (
+            <div className="eval-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs">
+                You are invited to join <strong>{inviterNames || 'an instructor'}</strong>&apos;s roster.
+              </span>
+              <button
+                type="button"
+                disabled={acceptingInvite}
+                onClick={handleAcceptInvitations}
+                className="eval-btn-primary h-7 px-3 text-xs"
+              >
+                {acceptingInvite ? 'Accepting...' : 'Accept Invitation'}
+              </button>
+            </div>
+          )}
           {/* Header Bar */}
           <div className="eval-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
             <div>

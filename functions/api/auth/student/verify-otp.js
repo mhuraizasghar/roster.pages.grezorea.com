@@ -90,8 +90,6 @@ export async function onRequest(context) {
       }, { status: 403, headers });
     }
 
-    await activateStudentRosterEntries(env, email, profile?.id || null);
-
     const fallbackId = `s_${(await sha256Hex(email)).slice(0, 12)}`;
     const user = {
       id: profile?.id || fallbackId,

@@ -194,18 +194,6 @@ export async function onRequest(context) {
       return Response.json({ ok: false, error: 'We could not finish setting up your account. Please try again or contact support.' }, { status: 503, headers });
     }
 
-    if (portalRole === 'student') {
-      await fetch(`${supabaseUrl}/rest/v1/rpc/roster_activate_student_links`, {
-        method: 'POST',
-        headers: {
-          apikey: supabaseAnonKey,
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: '{}',
-      }).catch(() => null);
-    }
-
     const userId = `${portalRole === 'teacher' ? 't' : 's'}_${googleUser.id.slice(0, 10)}`;
     const user = {
       id: userId,

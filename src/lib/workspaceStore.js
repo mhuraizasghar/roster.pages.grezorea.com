@@ -840,28 +840,62 @@ export async function workspaceRequest(method, path, rawBody = {}) {
   }
   if (method === 'GET' && path === '/api/assignments') return data({ assignments: state.assignments });
   if (method === 'GET' && path === '/api/rooms') return data({ rooms: state.rooms });
+  if (method === 'POST' && path === '/api/student/accept-invitations') {
+    if (isSupabaseConfigured && supabase) {
+      const profile = await getCurrentProfile();
+      if (profile.role !== 'student') throw new Error('Sign in to a student account to accept invitations.');
+      const { data: changedCount, error } = await supabase.rpc('roster_activate_student_links');
+      if (error) throw error;
+      return { ok: true, accepted: Number(changedCount || 0) };
+    }
+    const cachedEmail = String(JSON.parse(localStorage.getItem('roster.auth.user') || 'null')?.email || '').toLowerCase();
+    let accepted = 0;
+    for (const entry of state.rosterEntries) {
+      if (String(entry.studentEmail || entry.email || '').toLowerCase() === cachedEmail && entry.status !== 'active') {
+        entry.status = 'active';
+        accepted += 1;
+      }
+    }
+    write(state);
+    return data({ ok: true, accepted });
+  }
+
   if (method === 'GET' && path === '/api/student/dashboard') {
     if (isSupabaseConfigured && supabase) {
       const profile = await getCurrentProfile();
       if (profile.role !== 'student') throw new Error('Sign in to the student account to view this dashboard.');
       const email = String(profile.email || '').toLowerCase();
       const [rosterResult, assignmentResult, attemptResult, participantResult] = await Promise.all([
-        supabase.from('roster_entries').select('teacher_id,group_id,status').ilike('student_email', email),
+        supabase.from('roster_entries').select('id,teacher_id,group_id,status').ilike('student_email', email),
         supabase.from('assignments').select('*').order('created_at', { ascending: false }).limit(200),
         supabase.from('attempts').select('id,assignment_id,status,started_at,submitted_at,score,max_score,percent').eq('student_id', profile.id).order('started_at', { ascending: false }).limit(200),
         supabase.from('roster_live_participants').select('id,room_code,total_score,joined_at').eq('student_id', profile.id).order('joined_at', { ascending: false }).limit(100),
       ]);
       for (const result of [rosterResult, assignmentResult, attemptResult, participantResult]) if (result.error) throw result.error;
       const rosterRows = rosterResult.data || [];
-      if (rosterRows.some((row) => row.status !== 'active')) {
-        try {
-          await supabase.rpc('roster_activate_student_links');
-        } catch {
-          // Non-fatal if RPC is unavailable
-        }
+      const activeRows = rosterRows.filter((row) => row.status === 'active');
+      const pendingRows = rosterRows.filter((row) => row.status !== 'active');
+      let pendingInvitations = [];
+      if (pendingRows.length > 0) {
+        const teacherIds = [...new Set(pendingRows.map((r) => r.teacher_id).filter(Boolean))];
+        const { data: teachers } = teacherIds.length
+          ? await supabase.from('users_profile').select('id,display_name,email,institution_name').in('id', teacherIds)
+          : { data: [] };
+        const teacherMap = new Map((teachers || []).map((t) => [t.id, t]));
+        pendingInvitations = pendingRows.map((r) => {
+          const t = teacherMap.get(r.teacher_id);
+          return {
+            id: r.id,
+            teacherId: r.teacher_id,
+            teacherName: t?.display_name || t?.email || 'Instructor',
+            teacherEmail: t?.email || '',
+            institutionName: t?.institution_name || '',
+            groupId: r.group_id || null,
+          };
+        });
       }
-      const rosterTeacherIds = new Set(rosterRows.map((row) => row.teacher_id));
-      const groupIds = new Set(rosterRows.map((row) => row.group_id).filter(Boolean));
+      const rosterTeacherIds = new Set(activeRows.map((row) => row.teacher_id));
+      const groupIds = new Set(activeRows.map((row) => row.group_id).filter(Boolean));
       const assignedRows = (assignmentResult.data || []).filter((row) => {
         if (!rosterTeacherIds.has(row.teacher_id)) return false;
         if (row.target_type === 'students') return (row.target_emails || []).some((item) => String(item).toLowerCase() === email);
@@ -894,7 +928,14 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       }
       results.sort((a, b) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
       const roomRows = roomsForRosterResult.data || [];
-      return { assignments, liveRooms: roomRows.map((row) => ({ id: row.code, code: row.code, title: row.title, mode: row.mode, status: row.status, participantsCount: row.participant_count || 0, teacherName: 'Instructor' })), attempts, results };
+      return {
+        assignments,
+        liveRooms: roomRows.map((row) => ({ id: row.code, code: row.code, title: row.title, mode: row.mode, status: row.status, participantsCount: row.participant_count || 0, teacherName: 'Instructor' })),
+        attempts,
+        results,
+        pendingInvitations,
+        activeRosterCount: activeRows.length,
+      };
     }
     let cachedEmail = '';
     try {
