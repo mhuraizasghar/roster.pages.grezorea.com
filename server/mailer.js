@@ -34,7 +34,7 @@ function resolveMailerConfig(overrides = {}) {
 
   return {
     apiKey: cleanKey,
-    from: `Roster Assessment <${String(fromEmail).trim()}>`,
+    from: `Roster <${String(fromEmail).trim()}>`,
     fromEmail: String(fromEmail).trim(),
     appUrl,
     isConfigured,
@@ -181,51 +181,50 @@ export function createMailer(options = {}) {
       });
     },
 
+    send,
+
     sendStudentOtp({ to, code }) {
-      const loginUrl = `${cfg.appUrl}/student/login`;
       const html = renderEmailLayout({
         appUrl: cfg.appUrl,
-        eyebrow: 'One-Time Sign-In Code',
-        heading: 'Your Roster verification code',
+        eyebrow: 'One-Time Verification Code',
+        heading: 'Your Roster login code',
         bodyHtml: `
-          <p style="margin:0 0 14px 0;">Use the 6-digit verification code below to sign in to your Roster student dashboard:</p>
-          <div style="margin:18px 0;padding:16px;text-align:center;background-color:#f2f4f3;border:1px solid #d9d0c7;border-radius:8px;font-family:monospace;font-size:28px;font-weight:700;letter-spacing:0.25em;color:#49111c;">
+          <p style="margin:0 0 14px 0;">Enter this 6-digit verification code in Roster to complete your sign-in:</p>
+          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;border:1px solid #d9d0c7;border-radius:8px;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;">
             ${escapeHtml(code)}
           </div>
-          <p style="margin:0;font-size:12px;color:#5e503f;">This code expires in 10 minutes and works only for your rostered email address.</p>
+          <p style="margin:0;font-size:12px;color:#5e503f;">This code expires in 10 minutes. If you did not request a sign-in code, you can ignore this email.</p>
         `,
-        ctaLabel: 'Open Student Portal',
-        ctaUrl: loginUrl,
         footerNote: 'Never share your verification code with anyone.',
       });
       return send({
         to,
-        subject: `${code} is your Roster sign-in code`,
+        subject: `${code} is your Roster login verification code`,
         html,
-        text: `Your Roster sign-in verification code is: ${code}\nIt expires in 10 minutes.\nSign in at: ${loginUrl}\n`,
+        text: `Your Roster login verification code is: ${code}\nIt expires in 10 minutes.\n\nNever share this code with anyone.\n`,
       });
     },
 
     sendPasswordReset({ to, displayName, token }) {
-      const resetUrl = `${cfg.appUrl}/teacher/reset?token=${encodeURIComponent(token)}`;
       const html = renderEmailLayout({
         appUrl: cfg.appUrl,
-        eyebrow: 'Account Recovery',
+        eyebrow: 'Password Reset',
         heading: 'Reset your Roster password',
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(displayName || 'Instructor')},</p>
-          <p style="margin:0 0 14px 0;">We received a request to reset the password for your Roster instructor account. Use the button or recovery token below within 30 minutes.</p>
-          <p style="margin:0;font-size:12px;color:#5e503f;">Recovery token: <code style="font-family:monospace;background:#f2f4f3;padding:2px 6px;border-radius:4px;color:#0a0908;">${escapeHtml(token)}</code></p>
+          <p style="margin:0 0 14px 0;">We received a request to reset the password for your Roster account. Enter the recovery code below on the Reset Password screen:</p>
+          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;border:1px solid #d9d0c7;border-radius:8px;font-family:monospace;font-size:26px;font-weight:700;letter-spacing:0.22em;color:#49111c;">
+            ${escapeHtml(token)}
+          </div>
+          <p style="margin:0;font-size:12px;color:#5e503f;">This recovery code expires in 15 minutes.</p>
         `,
-        ctaLabel: 'Reset Password',
-        ctaUrl: resetUrl,
         footerNote: 'If you did not request a password reset, your current password remains unchanged.',
       });
       return send({
         to,
-        subject: 'Reset your Roster instructor password',
+        subject: `${token} — Reset your Roster password`,
         html,
-        text: `Reset your Roster password: ${resetUrl}\nRecovery token: ${token}\nExpires in 30 minutes.\n`,
+        text: `Hello ${displayName || 'Instructor'},\n\nYour Roster password recovery code is: ${token}\nIt expires in 15 minutes.\n\nIf you did not request a password reset, you can ignore this email.\n`,
       });
     },
 

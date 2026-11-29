@@ -105,15 +105,19 @@ export default function ReportsPanel({ initialTarget = null }) {
   const handleExportCsv = async () => {
     if (!selected) return;
     try {
-      const token = getStoredToken();
-      const res = await fetch(
-        `/api/reports/export.csv?type=${encodeURIComponent(selected.type)}&id=${encodeURIComponent(selected.id)}`,
-        {
+      const exportPath = `/api/reports/export.csv?type=${encodeURIComponent(selected.type)}&id=${encodeURIComponent(selected.id)}`;
+      const resData = await api.get(exportPath).catch(() => null);
+      let blob;
+      if (resData?.csv) {
+        blob = new Blob([resData.csv], { type: 'text/csv;charset=utf-8' });
+      } else {
+        const token = getStoredToken();
+        const res = await fetch(exportPath, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
-        }
-      );
-      if (!res.ok) throw new Error('Failed to export CSV report.');
-      const blob = await res.blob();
+        });
+        if (!res.ok) throw new Error('Failed to export CSV report.');
+        blob = await res.blob();
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

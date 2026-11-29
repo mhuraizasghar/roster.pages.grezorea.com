@@ -6,6 +6,7 @@ import {
   createOtpEntry,
   createSessionToken,
   extractBearerToken,
+  generateOtpCode,
   generateRoomCode,
   hashPassword,
   verifyPassword,
@@ -209,6 +210,40 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
     res.json({ ok: true, mailer: activeMailer.getStatus() });
   });
 
+  app.post('/api/mailer/send', async (req, res) => {
+    const authToken = extractBearerToken(req);
+    const session = authToken ? verifySessionToken(authToken) : null;
+    if (!session) {
+      return res.status(401).json({ error: 'Authentication required to send mail.' });
+    }
+    const to = normalizeEmail(req.body?.to);
+    if (!isValidEmail(to)) {
+      return res.status(400).json({ error: 'Valid recipient email address is required.' });
+    }
+    const template = String(req.body?.template || '').trim();
+    const data = req.body?.data || {};
+    let result;
+    if (template === 'student-otp') {
+      result = await activeMailer.sendStudentOtp({ to, code: String(data.code || '') });
+    } else if (template === 'password-reset') {
+      result = await activeMailer.sendPasswordReset({ to, displayName: data.displayName, token: String(data.code || data.token || '') });
+    } else if (template === 'email-verification') {
+      result = await activeMailer.sendTeacherVerification({ to, displayName: data.displayName, token: String(data.token || '') });
+    } else {
+      const subject = String(req.body?.subject || '').trim();
+      const html = String(req.body?.html || '').trim();
+      const text = String(req.body?.text || '').trim();
+      if (!subject || (!html && !text)) {
+        return res.status(400).json({ error: 'Provide a valid template or subject and body.' });
+      }
+      result = await activeMailer.send({ to, subject, html: html || `<p>${text}</p>`, text });
+    }
+    if (!result?.sent) {
+      return res.status(result?.skipped ? 503 : 502).json({ error: result?.error || result?.reason || 'Email delivery failed.' });
+    }
+    return res.json({ ok: true, id: result.id || null, from: 'Roster' });
+  });
+
   // =========================================================================
   // 1. AUTHENTICATION & DUAL PORTAL ENTRY POINTS
   // =========================================================================
@@ -358,8 +393,8 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
     if (!user) {
       return res.json({ ok: true, message: 'If that teacher account exists, a recovery link has been sent.' });
     }
-    const token = crypto.randomBytes(16).toString('hex');
-    db.state.resetTokens[token] = { userId: user.id, expiresAt: Date.now() + 30 * 60 * 1000 };
+    const token = generateOtpCode();
+    db.state.resetTokens[token] = { userId: user.id, expiresAt: Date.now() + 15 * 60 * 1000 };
     db.save();
     const mailRes = await activeMailer.sendPasswordReset({
       to: user.email,

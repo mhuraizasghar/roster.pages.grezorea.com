@@ -27,6 +27,7 @@ export default function TeacherAuthPage({ initialMode = 'login' }) {
   const [institutionName, setInstitutionName] = useState('');
   const [verifyToken, setVerifyToken] = useState(verifyParam || '');
   const [resetToken, setResetToken] = useState(resetParam || '');
+  const [resetChallengeToken, setResetChallengeToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [pendingVerify, setPendingVerify] = useState(Boolean(verifyParam));
   const [pendingResetConfirm, setPendingResetConfirm] = useState(Boolean(resetParam));
@@ -234,10 +235,12 @@ export default function TeacherAuthPage({ initialMode = 'login' }) {
     setErrorInfo(null);
     setBusy(true);
     try {
-      const res = await api.post('/api/auth/teacher/reset-password/request', { email });
+      const cleanEmail = email.trim().toLowerCase();
+      const res = await api.post('/api/auth/teacher/reset-password/request', { email: cleanEmail });
       if (res.devResetToken) setResetToken(res.devResetToken);
+      if (res.challengeToken) setResetChallengeToken(res.challengeToken);
       setPendingResetConfirm(true);
-      showToast(res.emailSent ? 'Password recovery email sent.' : 'Password reset instructions issued.', 'info');
+      showToast(res.emailSent ? 'Password recovery code sent.' : 'Password reset instructions issued.', 'info');
     } catch (err) {
       handleApiError(err);
     } finally {
@@ -250,9 +253,17 @@ export default function TeacherAuthPage({ initialMode = 'login' }) {
     setErrorInfo(null);
     setBusy(true);
     try {
-      await api.post('/api/auth/teacher/reset-password/confirm', { token: resetToken, newPassword });
+      const cleanEmail = email.trim().toLowerCase();
+      await api.post('/api/auth/teacher/reset-password/confirm', {
+        email: cleanEmail,
+        token: resetToken.trim(),
+        code: resetToken.trim(),
+        challengeToken: resetChallengeToken,
+        newPassword,
+      });
       showToast('Password updated. You can now sign in.');
       setPendingResetConfirm(false);
+      setResetChallengeToken('');
       setMode('login');
     } catch (err) {
       handleApiError(err);
@@ -396,12 +407,13 @@ export default function TeacherAuthPage({ initialMode = 'login' }) {
           pendingResetConfirm ? (
             <form onSubmit={handleResetConfirm} className="space-y-4">
               <div>
-                <label htmlFor="resetToken" className="block text-xs font-medium mb-1">Recovery Token</label>
+                <label htmlFor="resetToken" className="block text-xs font-medium mb-1">6-Digit Recovery Code</label>
                 <input
                   id="resetToken"
-                  className="eval-input font-mono"
+                  className="eval-input font-mono tracking-widest text-center"
                   value={resetToken}
                   onChange={(e) => setResetToken(e.target.value)}
+                  placeholder="123456"
                   required
                 />
               </div>

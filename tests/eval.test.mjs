@@ -312,12 +312,12 @@ test('Mailer renders branded Resend emails with Roster logo and delivers verific
 
   assert.equal(sentEmails.length, 4);
   for (const mail of sentEmails) {
-    assert.equal(mail.from, 'Roster Assessment <noreply@pages.grezorea.com>');
+    assert.equal(mail.from, 'Roster <noreply@pages.grezorea.com>');
     assert.ok(mail.html.includes('https://roster.pages.grezorea.com/roster-logo.png'));
     assert.ok(mail.html.includes('#49111c'));
   }
   assert.ok(sentEmails[0].html.includes('/teacher/login?verify=tok123'));
   assert.ok(sentEmails[1].html.includes('654321'));
-  assert.ok(sentEmails[2].html.includes('/teacher/reset?token=rst999'));
+  assert.ok(sentEmails[2].html.includes('rst999'));
   assert.ok(sentEmails[3].html.includes('90%'));
 });

@@ -22,6 +22,42 @@ import { api } from '../../lib/api';
 import { useToast } from '../Toast';
 import ActionMenu from '../ActionMenu';
 
+const LIBRARY_ORDER_KEY = 'roster.library.order.v1';
+
+function DragGrip12() {
+  return (
+    <span
+      className="inline-grid grid-cols-3 gap-[2.5px] p-1 rounded cursor-grab active:cursor-grabbing opacity-55 group-hover:opacity-100 transition-opacity shrink-0"
+      style={{ color: 'var(--eval-muted)' }}
+      aria-hidden="true"
+      title="Drag to reorder or drop into a folder"
+    >
+      {Array.from({ length: 12 }).map((_, i) => (
+        <span
+          key={i}
+          className="w-[3px] h-[3px] rounded-full bg-current"
+        />
+      ))}
+    </span>
+  );
+}
+
+function readCustomOrder() {
+  try {
+    return JSON.parse(localStorage.getItem(LIBRARY_ORDER_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function writeCustomOrder(orderMap) {
+  try {
+    localStorage.setItem(LIBRARY_ORDER_KEY, JSON.stringify(orderMap));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export default function LibraryPanel({
   folders,
   quizzes,
@@ -36,7 +72,10 @@ export default function LibraryPanel({
   const [currentFolderId, setCurrentFolderId] = useState(null);
   const showTrash = view === 'trash';
   const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState('name');
+  const [sortBy, setSortBy] = useState(() => (Object.keys(readCustomOrder()).length ? 'custom' : 'name'));
+  const [customOrder, setCustomOrder] = useState(() => readCustomOrder());
+  const [dragState, setDragState] = useState(null); // { kind: 'folder'|'quiz', id: string, title: string }
+  const [dropTarget, setDropTarget] = useState(null); // { kind: 'folder'|'quiz'|'breadcrumb', id: string|null, mode: 'inside'|'before'|'after' }
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderIsSubject, setNewFolderIsSubject] = useState(true);
   const [showNewFolder, setShowNewFolder] = useState(false);
@@ -155,12 +194,21 @@ export default function LibraryPanel({
       ? folders.filter((f) => f.name.toLowerCase().includes(q))
       : folders.filter((f) => (f.parentId || null) === currentFolderId);
 
-    return [...list].sort((a, b) =>
-      sortBy === 'updated'
+    const orderKey = `folders:${currentFolderId || 'root'}`;
+    const savedIds = customOrder[orderKey] || [];
+    const orderIndex = new Map(savedIds.map((id, idx) => [id, idx]));
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'custom' && (orderIndex.has(a.id) || orderIndex.has(b.id))) {
+        const ia = orderIndex.has(a.id) ? orderIndex.get(a.id) : Number.MAX_SAFE_INTEGER;
+        const ib = orderIndex.has(b.id) ? orderIndex.get(b.id) : Number.MAX_SAFE_INTEGER;
+        if (ia !== ib) return ia - ib;
+      }
+      return sortBy === 'updated'
         ? new Date(b.updatedAt) - new Date(a.updatedAt)
-        : a.name.localeCompare(b.name)
-    );
-  }, [folders, currentFolderId, search, sortBy]);
+        : a.name.localeCompare(b.name);
+    });
+  }, [folders, currentFolderId, search, sortBy, customOrder]);
 
   const visibleQuizzes = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -172,12 +220,21 @@ export default function LibraryPanel({
         )
       : quizzes.filter((item) => (item.folderId || null) === currentFolderId);
 
-    return [...list].sort((a, b) =>
-      sortBy === 'updated'
+    const orderKey = `quizzes:${currentFolderId || 'root'}`;
+    const savedIds = customOrder[orderKey] || [];
+    const orderIndex = new Map(savedIds.map((id, idx) => [id, idx]));
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'custom' && (orderIndex.has(a.id) || orderIndex.has(b.id))) {
+        const ia = orderIndex.has(a.id) ? orderIndex.get(a.id) : Number.MAX_SAFE_INTEGER;
+        const ib = orderIndex.has(b.id) ? orderIndex.get(b.id) : Number.MAX_SAFE_INTEGER;
+        if (ia !== ib) return ia - ib;
+      }
+      return sortBy === 'updated'
         ? new Date(b.updatedAt) - new Date(a.updatedAt)
-        : a.title.localeCompare(b.title)
-    );
-  }, [quizzes, currentFolderId, search, sortBy]);
+        : a.title.localeCompare(b.title);
+    });
+  }, [quizzes, currentFolderId, search, sortBy, customOrder]);
 
   const handleCreateFolder = async (e) => {
     e.preventDefault();
@@ -278,11 +335,12 @@ export default function LibraryPanel({
     }
   };
 
-  const handleMoveSubmit = async (targetFolderId) => {
-    if (!movingItem) return;
+  const moveItemToFolder = async (item, targetFolderId, targetFolderName) => {
+    if (!item) return;
+    if (item.kind === 'folder' && item.id === targetFolderId) return;
     try {
-      if (movingItem.kind === 'folder' && targetFolderId) {
-        const descendants = new Set([movingItem.id]);
+      if (item.kind === 'folder' && targetFolderId) {
+        const descendants = new Set([item.id]);
         let grew = true;
         while (grew) {
           grew = false;
@@ -293,19 +351,71 @@ export default function LibraryPanel({
             }
           });
         }
-        if (descendants.has(targetFolderId)) throw new Error('A folder cannot be moved inside itself or one of its subfolders.');
+        if (descendants.has(targetFolderId)) {
+          throw new Error('A folder cannot be moved inside itself or one of its subfolders.');
+        }
       }
-      if (movingItem.kind === 'quiz') {
-        await api.patch(`/api/library/quizzes/${movingItem.id}`, { folderId: targetFolderId || null });
+      if (item.kind === 'quiz') {
+        await api.patch(`/api/library/quizzes/${item.id}`, { folderId: targetFolderId || null });
       } else {
-        await api.patch(`/api/library/folders/${movingItem.id}`, { parentId: targetFolderId || null });
+        await api.patch(`/api/library/folders/${item.id}`, { parentId: targetFolderId || null });
       }
-      setMovingItem(null);
-      showToast('Item moved.');
-      onRefresh();
+      showToast(targetFolderName ? `Moved "${item.title}" into "${targetFolderName}".` : `Moved "${item.title}" to All Subjects.`);
+      await onRefresh();
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err.message || 'Could not move item.', 'error');
     }
+  };
+
+  const reorderVisibleList = (kind, draggedId, targetId, position) => {
+    if (!draggedId || !targetId || draggedId === targetId) return;
+    const sourceList = kind === 'folder' ? visibleFolders : visibleQuizzes;
+    const ids = sourceList.map((item) => item.id);
+    const fromIdx = ids.indexOf(draggedId);
+    let toIdx = ids.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    ids.splice(fromIdx, 1);
+    toIdx = ids.indexOf(targetId);
+    const insertIdx = position === 'after' ? toIdx + 1 : toIdx;
+    ids.splice(insertIdx, 0, draggedId);
+    const orderKey = `${kind === 'folder' ? 'folders' : 'quizzes'}:${currentFolderId || 'root'}`;
+    const nextOrder = { ...customOrder, [orderKey]: ids };
+    setCustomOrder(nextOrder);
+    writeCustomOrder(nextOrder);
+    if (sortBy !== 'custom') setSortBy('custom');
+  };
+
+  const handleDragStart = (e, item) => {
+    setDragState(item);
+    e.dataTransfer.effectAllowed = 'move';
+    try {
+      e.dataTransfer.setData('application/json', JSON.stringify(item));
+      e.dataTransfer.setData('text/plain', item.title);
+    } catch {
+      // Ignore dataTransfer restriction
+    }
+  };
+
+  const handleDragEnd = () => {
+    setDragState(null);
+    setDropTarget(null);
+  };
+
+  const getDraggedItem = (e) => {
+    if (dragState) return dragState;
+    try {
+      const raw = e.dataTransfer.getData('application/json');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleMoveSubmit = async (targetFolderId) => {
+    if (!movingItem) return;
+    const targetName = targetFolderId ? folders.find((f) => f.id === targetFolderId)?.name : null;
+    await moveItemToFolder(movingItem, targetFolderId, targetName);
+    setMovingItem(null);
   };
 
   const trashCount = trashFolders.length + trashQuizzes.length;
@@ -356,6 +466,7 @@ export default function LibraryPanel({
                 <input type="text" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search library…" aria-label="Search library" className="eval-input w-full pl-8 py-2 text-xs" />
               </div>
               <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort library" className="eval-input py-2 text-xs lg:w-48">
+                <option value="custom">Sort: Custom Order</option>
                 <option value="name">Sort: Name</option>
                 <option value="updated">Sort: Last Updated</option>
               </select>
@@ -415,7 +526,22 @@ export default function LibraryPanel({
           <button
             type="button"
             onClick={() => setCurrentFolderId(null)}
-            className="eval-btn-ghost py-1 px-2 text-xs"
+            onDragOver={(e) => {
+              if (!dragState) return;
+              e.preventDefault();
+              setDropTarget({ kind: 'breadcrumb', id: null, mode: 'inside' });
+            }}
+            onDragLeave={() => {
+              if (dropTarget?.kind === 'breadcrumb' && dropTarget.id === null) setDropTarget(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const item = getDraggedItem(e);
+              setDropTarget(null);
+              setDragState(null);
+              if (item) moveItemToFolder(item, null, null);
+            }}
+            className={`eval-btn-ghost py-1 px-2 text-xs rounded-md transition-colors ${dropTarget?.kind === 'breadcrumb' && dropTarget.id === null ? 'ring-2 ring-[var(--eval-accent)] bg-[var(--eval-surface-muted)]' : ''}`}
             style={!currentFolderId ? { color: 'var(--eval-ink)', fontWeight: 600 } : undefined}
           >
             <Home className="w-3.5 h-3.5" />
@@ -427,7 +553,22 @@ export default function LibraryPanel({
               <button
                 type="button"
                 onClick={() => setCurrentFolderId(crumb.id)}
-                className="eval-btn-ghost py-1 px-2 text-xs"
+                onDragOver={(e) => {
+                  if (!dragState || dragState.id === crumb.id) return;
+                  e.preventDefault();
+                  setDropTarget({ kind: 'breadcrumb', id: crumb.id, mode: 'inside' });
+                }}
+                onDragLeave={() => {
+                  if (dropTarget?.kind === 'breadcrumb' && dropTarget.id === crumb.id) setDropTarget(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const item = getDraggedItem(e);
+                  setDropTarget(null);
+                  setDragState(null);
+                  if (item) moveItemToFolder(item, crumb.id, crumb.name);
+                }}
+                className={`eval-btn-ghost py-1 px-2 text-xs rounded-md transition-colors ${dropTarget?.kind === 'breadcrumb' && dropTarget.id === crumb.id ? 'ring-2 ring-[var(--eval-accent)] bg-[var(--eval-surface-muted)]' : ''}`}
                 style={idx === breadcrumbs.length - 1 ? { color: 'var(--eval-ink)', fontWeight: 600 } : undefined}
               >
                 {crumb.name}
@@ -511,11 +652,60 @@ export default function LibraryPanel({
               <>
             {visibleFolders.map((folder) => {
                   const contents = folders.filter((item) => item.parentId === folder.id).length + quizzes.filter((item) => item.folderId === folder.id).length;
-                  return <React.Fragment key={`folder-${folder.id}`}><div className="group flex flex-wrap items-center gap-2 px-3 py-2 transition-colors">
+                  const isDraggingThis = dragState?.kind === 'folder' && dragState.id === folder.id;
+                  const isTarget = dropTarget?.kind === 'folder' && dropTarget.id === folder.id;
+                  const targetMode = isTarget ? dropTarget.mode : null;
+                  return <React.Fragment key={`folder-${folder.id}`}><div
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, { kind: 'folder', id: folder.id, title: folder.name })}
+                    onDragEnd={handleDragEnd}
+                    onDragOver={(e) => {
+                      if (!dragState || (dragState.kind === 'folder' && dragState.id === folder.id)) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragState.kind === 'quiz') {
+                        setDropTarget({ kind: 'folder', id: folder.id, mode: 'inside' });
+                      } else {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const ratio = (e.clientY - rect.top) / Math.max(rect.height, 1);
+                        const mode = ratio < 0.25 ? 'before' : ratio > 0.75 ? 'after' : 'inside';
+                        setDropTarget({ kind: 'folder', id: folder.id, mode });
+                      }
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget) && isTarget) {
+                        setDropTarget(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const item = getDraggedItem(e);
+                      const mode = targetMode || (item?.kind === 'quiz' ? 'inside' : 'inside');
+                      setDropTarget(null);
+                      setDragState(null);
+                      if (!item || (item.kind === 'folder' && item.id === folder.id)) return;
+                      if (mode === 'inside') {
+                        moveItemToFolder(item, folder.id, folder.name);
+                      } else if (item.kind === 'folder') {
+                        reorderVisibleList('folder', item.id, folder.id, mode);
+                      }
+                    }}
+                    className={`group relative flex flex-wrap items-center gap-2 px-3 py-2 transition-colors ${isDraggingThis ? 'opacity-45' : ''} ${targetMode === 'inside' ? 'bg-[var(--eval-surface-muted)] ring-2 ring-inset ring-[var(--eval-accent)]' : ''}`}
+                    style={{
+                      borderTop: targetMode === 'before' ? '2px solid var(--eval-accent)' : undefined,
+                      borderBottom: targetMode === 'after' ? '2px solid var(--eval-accent)' : undefined,
+                    }}
+                  >
+                    <DragGrip12 />
                     <button type="button" aria-label={`${expandedFolders.has(folder.id)?'Collapse':'Expand'} ${folder.name}`} onClick={() => setExpandedFolders(old=>{const next=new Set(old); next.has(folder.id)?next.delete(folder.id):next.add(folder.id); return next})} className="p-1"><ChevronRight className={`h-4 w-4 transition-transform ${expandedFolders.has(folder.id)?'rotate-90':''}`} style={{color:'var(--eval-muted)'}}/></button>
                     <button type="button" onClick={() => { setSearch(''); setCurrentFolderId(folder.id); }} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <Folder className="h-5 w-5 shrink-0" style={{ color: 'var(--eval-accent)' }} />
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">{folder.name}</span>
+                      {targetMode === 'inside' && (
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded" style={{ color: 'var(--eval-accent)' }}>
+                          Drop to move inside
+                        </span>
+                      )}
                       <span className="hidden text-[11px] sm:inline" style={{ color: 'var(--eval-muted)' }}>{contents} items</span>
                       <span className="eval-badge eval-badge-neutral text-[10px]">{folder.isSubject ? 'Subject' : 'Folder'}</span>
                     </button>
@@ -532,8 +722,46 @@ export default function LibraryPanel({
                     {expandedFolders.has(folder.id) && <div className="ml-8 border-l border-[var(--eval-border)]">{folders.filter(f=>f.parentId===folder.id).map(child=>renderFolderTree(child,0))}{quizzes.filter(q=>q.folderId===folder.id).map(q=><button key={q.id} type="button" onClick={()=>onEditQuiz(q)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs"><FileText className="h-3.5 w-3.5"/>{q.title}</button>)}</div>}
                   </React.Fragment>
                 })}
-                {visibleQuizzes.map((quiz) => (
-                  <div key={`quiz-${quiz.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--eval-bg)]">
+                {visibleQuizzes.map((quiz) => {
+                  const isDraggingThis = dragState?.kind === 'quiz' && dragState.id === quiz.id;
+                  const isTarget = dropTarget?.kind === 'quiz' && dropTarget.id === quiz.id;
+                  const targetMode = isTarget ? dropTarget.mode : null;
+                  return (
+                  <div
+                    key={`quiz-${quiz.id}`}
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, { kind: 'quiz', id: quiz.id, title: quiz.title })}
+                    onDragEnd={handleDragEnd}
+                    onDragOver={(e) => {
+                      if (!dragState || dragState.kind !== 'quiz' || dragState.id === quiz.id) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const mode = (e.clientY - rect.top) / Math.max(rect.height, 1) < 0.5 ? 'before' : 'after';
+                      setDropTarget({ kind: 'quiz', id: quiz.id, mode });
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget) && isTarget) {
+                        setDropTarget(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const item = getDraggedItem(e);
+                      const mode = targetMode || 'after';
+                      setDropTarget(null);
+                      setDragState(null);
+                      if (item?.kind === 'quiz' && item.id !== quiz.id) {
+                        reorderVisibleList('quiz', item.id, quiz.id, mode);
+                      }
+                    }}
+                    className={`group flex flex-wrap items-center gap-3 px-3 py-3 transition-colors hover:bg-[var(--eval-bg)] ${isDraggingThis ? 'opacity-45' : ''}`}
+                    style={{
+                      borderTop: targetMode === 'before' ? '2px solid var(--eval-accent)' : undefined,
+                      borderBottom: targetMode === 'after' ? '2px solid var(--eval-accent)' : undefined,
+                    }}
+                  >
+                    <DragGrip12 />
                     <FileText className="h-5 w-5 shrink-0" style={{ color: 'var(--eval-muted)' }} />
                     <button type="button" onClick={() => onEditQuiz(quiz)} className="min-w-0 flex-1 text-left">
                       <span className="block truncate text-sm font-medium">{quiz.title}</span>
@@ -547,7 +775,8 @@ export default function LibraryPanel({
                       {label:'Move to Trash',icon:Trash2,danger:true,onSelect:()=>handleSoftDeleteQuiz(quiz)},
                     ]}/>
                   </div>
-                ))}
+                  );
+                })}
               </>
             )}
           </div>

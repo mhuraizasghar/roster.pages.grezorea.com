@@ -14,6 +14,11 @@ function isMissingRpcSignature(error) {
   return error?.code === 'PGRST202' || /could not find the function .* in the schema cache/i.test(String(error?.message || ''));
 }
 
+function isMissingColumnError(error, column = '') {
+  const msg = String(error?.message || '');
+  return error?.code === 'PGRST204' || new RegExp(`could not find the ['"]?${column}['"]? column`, 'i').test(msg);
+}
+
 async function joinLiveRoomWithSchemaFallback(code, studentName, savedParticipantId) {
   const current = liveRoomJoinRequests.get(code);
   if (current) return current;
@@ -321,25 +326,201 @@ export async function workspaceRequest(method, path, body = {}) {
   if (isSupabaseConfigured && supabase && method === 'GET' && path === '/api/reports/overview') {
     const teacherId = await getTeacherProfileId();
     if (!teacherId) throw new Error('Sign in to view your reports.');
-    const { data: rows, error } = await supabase.from('roster_live_reports').select('id,room_code,payload,finished_at').eq('teacher_id', teacherId).order('finished_at', { ascending: false });
+    const [{ data: rows, error }, { data: assignmentRows, error: assignErr }] = await Promise.all([
+      supabase.from('roster_live_reports').select('id,room_code,payload,finished_at').eq('teacher_id', teacherId).order('finished_at', { ascending: false }),
+      supabase.from('assignments').select('id,title,created_at,quiz_versions(subject)').eq('teacher_id', teacherId).order('created_at', { ascending: false }),
+    ]);
     if (error) throw error;
+    if (assignErr) throw assignErr;
+
+    const assignmentIds = (assignmentRows || []).map((a) => a.id);
+    let attemptsByAssignment = new Map();
+    if (assignmentIds.length) {
+      const { data: attemptRows, error: attErr } = await supabase
+        .from('attempts')
+        .select('id,assignment_id,status,percent')
+        .in('assignment_id', assignmentIds)
+        .in('status', ['submitted', 'late']);
+      if (attErr) throw attErr;
+      (attemptRows || []).forEach((att) => {
+        if (!attemptsByAssignment.has(att.assignment_id)) attemptsByAssignment.set(att.assignment_id, []);
+        attemptsByAssignment.get(att.assignment_id).push(att);
+      });
+    }
+
+    const assignmentReports = (assignmentRows || []).map((a) => {
+      const subs = attemptsByAssignment.get(a.id) || [];
+      return {
+        id: a.id,
+        title: a.title || 'Assignment',
+        subject: a.quiz_versions?.subject || 'General',
+        submissions: subs.length,
+        averagePercent: subs.length ? Math.round(subs.reduce((sum, s) => sum + Number(s.percent || 0), 0) / subs.length * 10) / 10 : 0,
+      };
+    });
+
     const roomReports = (rows || []).map((row) => {
       const report = row.payload || {};
       const studentRows = report.studentRows || [];
       return { id: row.room_code, code: row.room_code, title: report.title || 'Live Classroom', mode: report.mode || 'teacher_paced', submissions: studentRows.length, averagePercent: studentRows.length ? Math.round(studentRows.reduce((sum, student) => sum + Number(student.percent || 0), 0) / studentRows.length * 10) / 10 : 0, finishedAt: row.finished_at };
     });
-    return { assignmentReports: [], roomReports };
+    return { assignmentReports, roomReports };
   }
 
   if (isSupabaseConfigured && supabase && method === 'GET' && path.startsWith('/api/reports/detail')) {
     const params = new URLSearchParams(path.split('?')[1] || '');
+    const teacherId = await getTeacherProfileId();
+    if (!teacherId) throw new Error('Sign in to view report details.');
     if (params.get('type') === 'room') {
-      const teacherId = await getTeacherProfileId();
       const { data: row, error } = await supabase.from('roster_live_reports').select('payload').eq('room_code', String(params.get('id') || '').toUpperCase()).eq('teacher_id', teacherId).maybeSingle();
       if (error) throw error;
       if (!row) throw new Error('The saved report for this live room could not be found. End the session again to save its report.');
       return { report: row.payload };
     }
+    if (params.get('type') === 'assignment') {
+      const assignmentId = String(params.get('id') || '');
+      const { data: assignment, error: aErr } = await supabase
+        .from('assignments')
+        .select('id,title,quiz_version_id')
+        .eq('id', assignmentId)
+        .eq('teacher_id', teacherId)
+        .maybeSingle();
+      if (aErr) throw aErr;
+      if (!assignment) throw new Error('Assignment report not found.');
+
+      const [{ data: rawQuestions, error: qErr }, { data: rawAttempts, error: attErr }] = await Promise.all([
+        supabase.from('quiz_questions').select('id,position,type,prompt,options,points').eq('quiz_version_id', assignment.quiz_version_id).order('position'),
+        supabase.from('attempts').select('id,student_id,student_email,status,score,max_score,percent,submitted_at').eq('assignment_id', assignment.id).in('status', ['submitted', 'late']).order('submitted_at', { ascending: false }),
+      ]);
+      if (qErr) throw qErr;
+      if (attErr) throw attErr;
+
+      const attemptIds = (rawAttempts || []).map((a) => a.id);
+      const studentIds = [...new Set((rawAttempts || []).map((a) => a.student_id).filter(Boolean))];
+      const [{ data: rawAnswers, error: ansErr }, { data: profiles }] = await Promise.all([
+        attemptIds.length ? supabase.from('answers').select('id,attempt_id,question_id,response,is_correct,awarded_points,graded_by').in('attempt_id', attemptIds) : Promise.resolve({ data: [], error: null }),
+        studentIds.length ? supabase.from('users_profile').select('id,display_name,email').in('id', studentIds) : Promise.resolve({ data: [] }),
+      ]);
+      if (ansErr) throw ansErr;
+
+      const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
+      const answersByAttempt = new Map();
+      (rawAnswers || []).forEach((ans) => {
+        if (!answersByAttempt.has(ans.attempt_id)) answersByAttempt.set(ans.attempt_id, []);
+        answersByAttempt.get(ans.attempt_id).push({
+          id: ans.id,
+          questionId: ans.question_id,
+          response: ans.response,
+          isCorrect: Boolean(ans.is_correct),
+          awardedPoints: Number(ans.awarded_points || 0),
+          gradedBy: ans.graded_by || 'auto',
+        });
+      });
+
+      const questions = (rawQuestions || []).map((q, idx) => ({
+        id: q.id,
+        index: idx + 1,
+        prompt: q.prompt,
+        type: q.type,
+        options: q.options || [],
+        points: Number(q.points || 1),
+      }));
+
+      const studentRows = (rawAttempts || []).map((att) => {
+        const prof = profileMap.get(att.student_id);
+        return {
+          attemptId: att.id,
+          displayName: prof?.display_name || att.student_email?.split('@')[0] || 'Student',
+          studentEmail: att.student_email || prof?.email || '',
+          status: att.status,
+          score: Number(att.score || 0),
+          maxScore: Number(att.max_score || 0),
+          percent: Number(att.percent || 0),
+          submittedAt: att.submitted_at,
+          answers: answersByAttempt.get(att.id) || [],
+        };
+      });
+
+      const questionStats = questions.map((q) => {
+        const correctCount = studentRows.filter((row) => row.answers.some((a) => a.questionId === q.id && a.isCorrect)).length;
+        const accuracyPercent = studentRows.length ? Math.round((correctCount / studentRows.length) * 100) : 0;
+        return { questionId: q.id, index: q.index, prompt: q.prompt, correctCount, accuracyPercent };
+      });
+      const mostMissed = [...questionStats].sort((a, b) => a.accuracyPercent - b.accuracyPercent).slice(0, 3);
+
+      return { report: { id: assignment.id, title: assignment.title, questions, studentRows, questionStats, mostMissed } };
+    }
+  }
+
+  if (isSupabaseConfigured && supabase && method === 'POST' && path === '/api/reports/override-grade') {
+    const teacherId = await getTeacherProfileId();
+    if (!teacherId) throw new Error('Sign in as a teacher to override grades.');
+    const attemptId = String(body.attemptId || '');
+    const questionId = String(body.questionId || '');
+    const isCorrect = Boolean(body.isCorrect);
+    const awardedPoints = Math.max(0, Number(body.awardedPoints || 0));
+
+    const { data: attempt, error: attErr } = await supabase
+      .from('attempts')
+      .select('id,assignment_id,max_score')
+      .eq('id', attemptId)
+      .maybeSingle();
+    if (attErr) throw attErr;
+    if (!attempt) throw new Error('Attempt not found.');
+
+    const { data: updatedAnswer, error: ansErr } = await supabase
+      .from('answers')
+      .update({ is_correct: isCorrect, awarded_points: awardedPoints, graded_by: 'teacher' })
+      .eq('attempt_id', attemptId)
+      .eq('question_id', questionId)
+      .select('id,question_id,response,is_correct,awarded_points,graded_by')
+      .single();
+    if (ansErr) throw ansErr;
+
+    const { data: allAnswers, error: sumErr } = await supabase
+      .from('answers')
+      .select('awarded_points')
+      .eq('attempt_id', attemptId);
+    if (sumErr) throw sumErr;
+
+    const totalScore = (allAnswers || []).reduce((sum, a) => sum + Number(a.awarded_points || 0), 0);
+    const maxScore = Math.max(1, Number(attempt.max_score || 1));
+    const percent = Math.round((totalScore / maxScore) * 1000) / 10;
+
+    const { error: updErr } = await supabase
+      .from('attempts')
+      .update({ score: totalScore, percent })
+      .eq('id', attemptId);
+    if (updErr) throw updErr;
+
+    return {
+      ok: true,
+      attempt: { id: attemptId, score: totalScore, maxScore, percent },
+      answer: {
+        id: updatedAnswer.id,
+        questionId: updatedAnswer.question_id,
+        response: updatedAnswer.response,
+        isCorrect: Boolean(updatedAnswer.is_correct),
+        awardedPoints: Number(updatedAnswer.awarded_points || 0),
+        gradedBy: updatedAnswer.graded_by || 'teacher',
+      },
+    };
+  }
+
+  if (isSupabaseConfigured && supabase && method === 'GET' && path.startsWith('/api/reports/export.csv')) {
+    const params = new URLSearchParams(path.split('?')[1] || '');
+    const detailRes = await workspaceRequest('GET', `/api/reports/detail?type=${encodeURIComponent(params.get('type') || '')}&id=${encodeURIComponent(params.get('id') || '')}`);
+    const report = detailRes.report;
+    const csvCell = (val) => {
+      const s = String(val ?? '');
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const lines = [['Student', 'Email', 'Status', 'Score', 'Max Score', 'Percent', 'Submitted At'].map(csvCell).join(',')];
+    (report.studentRows || []).forEach((r) => {
+      lines.push([r.displayName, r.studentEmail, r.status, r.score, r.maxScore, `${r.percent}%`, r.submittedAt || ''].map(csvCell).join(','));
+    });
+    return { csv: lines.join('\r\n'), filename: `roster-report-${params.get('id') || 'export'}.csv` };
   }
 
   // Library data is owned by the authenticated instructor and belongs in
@@ -590,23 +771,27 @@ export async function workspaceRequest(method, path, body = {}) {
 
   if (method === 'PATCH' && path.startsWith('/api/groups/')) {
     const groupId = path.split('/').pop();
+    const name = String(body.name || '').trim().slice(0, 80);
+    if (!name) throw new Error('Group name is required.');
+    const hasDescription = body.description !== undefined;
+    const description = hasDescription ? String(body.description || '').trim().slice(0, 300) : undefined;
     if (isSupabaseConfigured && supabase) {
       const profileId = await getTeacherProfileId();
       if (!profileId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
-      const name = String(body.name || '').trim().slice(0, 80);
-      if (!name) throw new Error('Group name is required.');
-      const values = { name };
-      if (body.description !== undefined) values.description = String(body.description || '').trim().slice(0, 300);
-      const { data: updated, error } = await supabase.from('groups').update(values).eq('id', groupId).eq('teacher_id', profileId).select('*').maybeSingle();
+      const values = { name, ...(hasDescription ? { description } : {}) };
+      let { data: updated, error } = await supabase.from('groups').update(values).eq('id', groupId).eq('teacher_id', profileId).select('*').maybeSingle();
+      if (error && hasDescription && isMissingColumnError(error, 'description')) {
+        ({ data: updated, error } = await supabase.from('groups').update({ name }).eq('id', groupId).eq('teacher_id', profileId).select('*').maybeSingle());
+      }
       if (error?.code === '23505') throw new Error('A group with this name already exists.');
       if (error) throw error;
       if (!updated) throw new Error('Group not found.');
-      return data({ group: { id: updated.id, name: updated.name, description: updated.description || '', createdAt: updated.created_at } });
+      return data({ group: { id: updated.id, name: updated.name, description: updated.description ?? (description || ''), createdAt: updated.created_at } });
     }
     const group = state.groups.find((item) => item.id === groupId);
     if (!group) return Promise.reject(new Error('Group not found'));
-    group.name = String(body.name || '').trim();
-    if (body.description !== undefined) group.description = String(body.description || '').trim().slice(0, 300);
+    group.name = name;
+    if (hasDescription) group.description = description;
     write(state);
     return data({ group });
   }
@@ -628,18 +813,21 @@ export async function workspaceRequest(method, path, body = {}) {
   }
 
   if (method === 'POST' && path === '/api/groups') {
+    const name = String(body.name || '').trim().slice(0, 80);
+    if (!name) throw new Error('Group name is required.');
+    const description = String(body.description || '').trim().slice(0, 300);
     if (isSupabaseConfigured && supabase) {
       const profileId = await getTeacherProfileId();
       if (!profileId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
-      const name = String(body.name || '').trim().slice(0, 80);
-      if (!name) throw new Error('Group name is required.');
-      const description = String(body.description || '').trim().slice(0, 300);
-      const { data: created, error } = await supabase.from('groups').insert({ teacher_id: profileId, name, description }).select('*').single();
+      let { data: created, error } = await supabase.from('groups').insert({ teacher_id: profileId, name, description }).select('*').single();
+      if (error && isMissingColumnError(error, 'description')) {
+        ({ data: created, error } = await supabase.from('groups').insert({ teacher_id: profileId, name }).select('*').single());
+      }
       if (error?.code === '23505') throw new Error('A group with this name already exists.');
       if (error) throw error;
-      return data({ group: { id: created.id, name: created.name, description: created.description || '', createdAt: created.created_at } });
+      return data({ group: { id: created.id, name: created.name, description: created.description ?? description, createdAt: created.created_at } });
     }
-    const group = { id: uid('group'), name, description: String(body.description || '').trim().slice(0, 300), createdAt: iso() }; state.groups.push(group); write(state); return data({ group });
+    const group = { id: uid('group'), name, description, createdAt: iso() }; state.groups.push(group); write(state); return data({ group });
   }
 
   if (method === 'POST' && path === '/api/roster') {
@@ -732,8 +920,13 @@ export async function workspaceRequest(method, path, body = {}) {
     if (entryError) throw entryError;
     if (!entry) throw new Error('Roster entry not found. Refresh the student list and try again.');
     if (entry.status === 'active') throw new Error('This student has already verified their account.');
-    const { error: inviteError } = await supabase.auth.signInWithOtp({ email: entry.student_email, options: { shouldCreateUser: true } });
-    if (inviteError) throw inviteError;
+    const otpRes = await fetch('/api/auth/student/request-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: entry.student_email }),
+    });
+    const otpData = await otpRes.json().catch(() => ({}));
+    if (!otpRes.ok) throw new Error(otpData.error || 'Could not send invitation email.');
     return { ok: true, email: entry.student_email };
   }
 
