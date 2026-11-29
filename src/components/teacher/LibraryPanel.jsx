@@ -657,24 +657,28 @@ export default function LibraryPanel({
               <span className="text-xs" style={{ color: 'var(--eval-muted)' }}>({trashCount} items)</span>
             </div>
             {trashCount > 0 && (
-              <div className="flex items-center gap-3 text-xs">
+              <div className="flex items-center gap-4 text-xs">
                 <button
                   type="button"
                   disabled={bulkBusy}
                   onClick={handleRestoreAll}
-                  className="bg-transparent border-0 border-b border-transparent hover:border-[var(--eval-accent)] pb-0.5 cursor-pointer"
+                  className="inline-flex items-center gap-1 p-0 bg-transparent border-0 cursor-pointer hover:underline"
                   style={{ color: 'var(--eval-ink)' }}
+                  title="Restore all items from Trash"
                 >
-                  Restore all
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Restore all</span>
                 </button>
                 <button
                   type="button"
                   disabled={bulkBusy}
                   onClick={handleEmptyTrash}
-                  className="bg-transparent border-0 border-b border-transparent hover:border-[var(--status-fail)] pb-0.5 cursor-pointer font-medium"
+                  className="inline-flex items-center gap-1 p-0 bg-transparent border-0 cursor-pointer font-medium hover:underline"
                   style={{ color: 'var(--status-fail)' }}
+                  title="Empty Trash permanently"
                 >
-                  {bulkBusy ? 'Deleting…' : 'Empty Trash'}
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{bulkBusy ? 'Deleting…' : 'Empty Trash'}</span>
                 </button>
               </div>
             )}
@@ -877,42 +881,40 @@ export default function LibraryPanel({
           ) : (
             <>
               {trashFolders.map((f) => (
-                <div key={f.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <Folder className="w-4 h-4" style={{ color: 'var(--eval-muted)' }} />
-                    <div>
-                      <div className="text-sm font-medium">{f.name}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>Folder</div>
-                    </div>
+                <div key={f.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Folder className="w-4 h-4 shrink-0" style={{ color: 'var(--eval-muted)' }} />
+                    <span className="text-xs font-medium truncate">{f.name}</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => handleRestore('folders', f.id)} className="eval-btn-secondary text-xs py-1.5 px-3">
-                      <RotateCcw className="w-3.5 h-3.5" /> Restore
-                    </button>
-                    <button type="button" onClick={() => handlePermanentDelete('folders', f.id)} className="eval-btn-ghost text-xs py-1.5 px-3" style={{ color: 'var(--status-fail)' }}>
-                      Delete Forever
-                    </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--eval-surface-muted)]" style={{ color: 'var(--eval-muted)' }}>Folder</span>
+                    <ActionMenu
+                      label={`Trash options for ${f.name}`}
+                      items={[
+                        { label: 'Restore', icon: RotateCcw, onSelect: () => handleRestore('folders', f.id) },
+                        { label: 'Delete Forever', icon: Trash2, danger: true, onSelect: () => handlePermanentDelete('folders', f.id) },
+                      ]}
+                    />
                   </div>
                 </div>
               ))}
               {trashQuizzes.map((q) => (
-                <div key={q.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <FileText className="w-4 h-4" style={{ color: 'var(--eval-muted)' }} />
-                    <div>
-                      <div className="text-sm font-medium">{q.title}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>
-                        Quiz &middot; {q.subject} &middot; {(q.draftQuestions || []).length} questions
-                      </div>
-                    </div>
+                <div key={q.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FileText className="w-4 h-4 shrink-0" style={{ color: 'var(--eval-muted)' }} />
+                    <span className="text-xs font-medium truncate">{q.title}</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => handleRestore('quizzes', q.id)} className="eval-btn-secondary text-xs py-1.5 px-3">
-                      <RotateCcw className="w-3.5 h-3.5" /> Restore
-                    </button>
-                    <button type="button" onClick={() => handlePermanentDelete('quizzes', q.id)} className="eval-btn-ghost text-xs py-1.5 px-3" style={{ color: 'var(--status-fail)' }}>
-                      Delete Forever
-                    </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[10px]" style={{ color: 'var(--eval-muted)' }}>
+                      {q.subject} &middot; {(q.draftQuestions || []).length}q
+                    </span>
+                    <ActionMenu
+                      label={`Trash options for ${q.title}`}
+                      items={[
+                        { label: 'Restore', icon: RotateCcw, onSelect: () => handleRestore('quizzes', q.id) },
+                        { label: 'Delete Forever', icon: Trash2, danger: true, onSelect: () => handlePermanentDelete('quizzes', q.id) },
+                      ]}
+                    />
                   </div>
                 </div>
               ))}
