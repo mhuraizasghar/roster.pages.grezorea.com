@@ -45,7 +45,7 @@ module.exports = async function handler(req, res) {
     const recipients = matchingRecipients.slice(0, 500);
     if (!recipients.length) return res.status(200).json({ sent: 0, failed: 0 });
 
-    const fromEmail = process.env.RESEND_EMAIL || 'pages@grezorea.com';
+    const fromEmail = process.env.RESEND_EMAIL || 'noreply@pages.grezorea.com';
     const appUrl = process.env.PUBLIC_APP_URL || 'https://roster.pages.grezorea.com';
     let sent = 0;
     let failed = matchingRecipients.length - recipients.length;
