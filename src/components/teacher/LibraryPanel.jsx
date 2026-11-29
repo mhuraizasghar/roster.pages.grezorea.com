@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CheckSquare,
   ChevronRight,
   Copy,
   Edit3,
@@ -98,6 +99,7 @@ export default function LibraryPanel({
   const [creatingFolders, setCreatingFolders] = useState(false);
   const [folderProgress, setFolderProgress] = useState(null);
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
+  const [selectionMode, setSelectionMode] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState(() => new Set());
   const [folderPaths, setFolderPaths] = useState('');
@@ -369,6 +371,7 @@ export default function LibraryPanel({
         if (kind === 'folder' && currentFolderId === id) setCurrentFolderId(null);
       }
       setSelectedKeys(new Set());
+      setSelectionMode(false);
       await onRefresh();
       showToast(`Moved ${items.length} item${items.length === 1 ? '' : 's'} to Trash.`, 'info');
     } catch (err) {
@@ -522,31 +525,33 @@ export default function LibraryPanel({
 
   return (
     <div className="space-y-4">
-      {/* Compact single-row library controls */}
-      <div className="eval-card p-2">
+      {/* Compact single-row library controls (body bg, bottom-border search, no radius) */}
+      <div className="py-1" style={{ backgroundColor: 'var(--eval-bg)' }}>
         {showTrash ? (
-          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: 'var(--eval-border)' }}>
             <h2 className="text-sm font-semibold">Trash</h2>
             <span className="text-xs" style={{ color: 'var(--eval-muted)' }}>{trashCount} items</span>
           </div>
         ) : (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <div className="relative min-w-0 flex-1">
-              <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+              <Search className="h-3.5 w-3.5 absolute left-1 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
               <input
                 type="text"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search library…"
                 aria-label="Search library"
-                className="eval-input w-full h-8 pl-8 py-1 text-xs rounded"
+                className="w-full h-8 pl-6 pr-2 py-1 text-xs bg-transparent border-0 border-b rounded-none focus:outline-none transition-colors"
+                style={{ borderColor: 'var(--eval-border-strong)', color: 'var(--eval-ink)' }}
               />
             </div>
             <select
               value={sortBy}
               onChange={(event) => setSortBy(event.target.value)}
               aria-label="Sort library"
-              className="eval-input h-8 py-1 text-xs rounded lg:w-44"
+              className="h-8 px-1 py-1 text-xs bg-transparent border-0 border-b rounded-none focus:outline-none lg:w-44"
+              style={{ borderColor: 'var(--eval-border-strong)', color: 'var(--eval-ink)' }}
             >
               <option value="custom">Sort: Custom Order</option>
               <option value="name">Sort: Name</option>
@@ -555,9 +560,10 @@ export default function LibraryPanel({
             <ActionMenu
               label="Library actions"
               trigger={<><Plus className="h-3.5 w-3.5"/>Library actions<ChevronDown className="h-3.5 w-3.5"/></>}
-              triggerClassName="eval-btn-primary h-8 py-1 px-3 text-xs rounded shrink-0"
+              triggerClassName="eval-btn-primary h-8 py-1 px-3 text-xs rounded-none shrink-0"
               items={[
                 {label:'New quiz',icon:Plus,onSelect:handleCreateQuiz},
+                {label:selectionMode?'Done selecting':'Select items',icon:CheckSquare,onSelect:()=>{if(selectionMode){setSelectionMode(false);setSelectedKeys(new Set());}else{setSelectionMode(true);}}},
                 {label:'Import quiz',icon:Upload,onSelect:()=>setImporting(true)},
                 {label:'Export quizzes (JSON)',icon:Download,onSelect:()=>exportQuizzes('json')},
                 {label:'Export quizzes (CSV)',icon:Download,onSelect:()=>exportQuizzes('csv')},
@@ -752,13 +758,16 @@ export default function LibraryPanel({
               <button type="button" onClick={() => { setFolderPaths(''); setShowNewFolder(true); }} className="eval-btn-secondary py-2 text-xs"><FolderPlus className="h-3.5 w-3.5"/>New subfolder</button>
             </div>
           )}
-          {/* Compressed Multi-Select Action Bar */}
-          {selectedKeys.size > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-md border text-xs" style={{ borderColor: 'var(--eval-border-strong)', backgroundColor: 'var(--eval-surface)' }}>
-              <span className="font-medium">
-                {selectedKeys.size} selected
+          {/* Minimal Selection Bar (body bg, no border-radius, sliding bottom-border actions) */}
+          {selectionMode && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 px-1 py-1.5 border-b rounded-none text-xs"
+              style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}
+            >
+              <span className="font-medium" style={{ color: 'var(--eval-ink)' }}>
+                {selectedKeys.size > 0 ? `${selectedKeys.size} selected` : 'Select items'}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-4 text-[11px]">
                 <button
                   type="button"
                   onClick={() => {
@@ -768,26 +777,34 @@ export default function LibraryPanel({
                     ];
                     setSelectedKeys(new Set(allKeys));
                   }}
-                  className="eval-btn-ghost h-7 px-2 py-1 text-[11px]"
+                  className="bg-transparent border-0 border-b border-transparent hover:border-[var(--eval-accent)] pb-0.5 rounded-none transition-colors cursor-pointer"
+                  style={{ color: 'var(--eval-ink)' }}
                 >
                   Select all
                 </button>
+                {selectedKeys.size > 0 && (
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={handleBulkMoveToTrash}
+                    className="inline-flex items-center gap-1 bg-transparent border-0 border-b border-transparent hover:border-[var(--status-fail)] pb-0.5 rounded-none font-medium transition-colors cursor-pointer"
+                    style={{ color: 'var(--status-fail)' }}
+                  >
+                    {bulkBusy ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                    {bulkBusy ? 'Moving…' : 'Move to Trash'}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={bulkBusy}
-                  onClick={handleBulkMoveToTrash}
-                  className="eval-btn-primary h-7 px-2.5 py-1 text-[11px]"
+                  onClick={() => {
+                    setSelectedKeys(new Set());
+                    setSelectionMode(false);
+                  }}
+                  className="bg-transparent border-0 border-b border-transparent hover:border-[var(--eval-muted)] pb-0.5 rounded-none transition-colors cursor-pointer"
+                  style={{ color: 'var(--eval-muted)' }}
                 >
-                  {bulkBusy ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
-                  {bulkBusy ? 'Moving…' : 'Move to Trash'}
-                </button>
-                <button
-                  type="button"
-                  disabled={bulkBusy}
-                  onClick={() => setSelectedKeys(new Set())}
-                  className="eval-btn-ghost h-7 px-2 py-1 text-[11px]"
-                >
-                  Clear
+                  Cancel
                 </button>
               </div>
             </div>
@@ -849,13 +866,15 @@ export default function LibraryPanel({
                     }}
                   >
                     <DragGrip12 />
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${folder.name}`}
-                      checked={selectedKeys.has(`folder:${folder.id}`)}
-                      onChange={() => toggleSelectKey(`folder:${folder.id}`)}
-                      className="h-3.5 w-3.5 shrink-0 cursor-pointer"
-                    />
+                    {selectionMode && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${folder.name}`}
+                        checked={selectedKeys.has(`folder:${folder.id}`)}
+                        onChange={() => toggleSelectKey(`folder:${folder.id}`)}
+                        className="h-3.5 w-3.5 shrink-0 cursor-pointer"
+                      />
+                    )}
                     <button type="button" aria-label={`${expandedFolders.has(folder.id)?'Collapse':'Expand'} ${folder.name}`} onClick={() => setExpandedFolders(old=>{const next=new Set(old); next.has(folder.id)?next.delete(folder.id):next.add(folder.id); return next})} className="p-1"><ChevronRight className={`h-4 w-4 transition-transform ${expandedFolders.has(folder.id)?'rotate-90':''}`} style={{color:'var(--eval-muted)'}}/></button>
                     <button type="button" onClick={() => { setSearch(''); setCurrentFolderId(folder.id); }} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <Folder className="h-5 w-5 shrink-0" style={{ color: 'var(--eval-accent)' }} />
@@ -921,13 +940,15 @@ export default function LibraryPanel({
                     }}
                   >
                     <DragGrip12 />
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${quiz.title}`}
-                      checked={selectedKeys.has(`quiz:${quiz.id}`)}
-                      onChange={() => toggleSelectKey(`quiz:${quiz.id}`)}
-                      className="h-3.5 w-3.5 shrink-0 cursor-pointer"
-                    />
+                    {selectionMode && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${quiz.title}`}
+                        checked={selectedKeys.has(`quiz:${quiz.id}`)}
+                        onChange={() => toggleSelectKey(`quiz:${quiz.id}`)}
+                        className="h-3.5 w-3.5 shrink-0 cursor-pointer"
+                      />
+                    )}
                     <FileText className="h-5 w-5 shrink-0" style={{ color: 'var(--eval-muted)' }} />
                     <button type="button" onClick={() => onEditQuiz(quiz)} className="min-w-0 flex-1 text-left">
                       <span className="block truncate text-sm font-medium">{quiz.title}</span>

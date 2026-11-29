@@ -494,25 +494,27 @@ export default function GroupManagementPanel({
 
   return (
     <section className="space-y-4">
-      {/* Compact single-row group controls */}
-      <div className="eval-card p-2">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+      {/* Compact single-row group controls (body bg, bottom-border search, no radius) */}
+      <div className="py-1" style={{ backgroundColor: 'var(--eval-bg)' }}>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="relative min-w-0 flex-1">
-            <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+            <Search className="h-3.5 w-3.5 absolute left-1 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
             <input
               type="text"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search groups or subgroups…"
               aria-label="Search groups"
-              className="eval-input w-full h-8 pl-8 py-1 text-xs rounded"
+              className="w-full h-8 pl-6 pr-2 py-1 text-xs bg-transparent border-0 border-b rounded-none focus:outline-none transition-colors"
+              style={{ borderColor: 'var(--eval-border-strong)', color: 'var(--eval-ink)' }}
             />
           </div>
           <select
             value={sortBy}
             onChange={(event) => setSortBy(event.target.value)}
             aria-label="Sort groups"
-            className="eval-input h-8 py-1 text-xs rounded lg:w-44"
+            className="h-8 px-1 py-1 text-xs bg-transparent border-0 border-b rounded-none focus:outline-none lg:w-44"
+            style={{ borderColor: 'var(--eval-border-strong)', color: 'var(--eval-ink)' }}
           >
             <option value="custom">Sort: Custom Order</option>
             <option value="name">Sort: Name</option>
@@ -521,7 +523,7 @@ export default function GroupManagementPanel({
           <ActionMenu
             label="Group actions"
             trigger={<><FolderPlus className="h-3.5 w-3.5" />Group actions<ChevronDown className="h-3.5 w-3.5" /></>}
-            triggerClassName="eval-btn-primary h-8 py-1 px-3 text-xs rounded shrink-0"
+            triggerClassName="eval-btn-primary h-8 py-1 px-3 text-xs rounded-none shrink-0"
             items={[
               {
                 label: currentGroupId ? 'New subgroup' : 'Create group',
