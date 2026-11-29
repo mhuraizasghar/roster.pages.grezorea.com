@@ -17,6 +17,7 @@ import {
   Download,
   Upload,
   ChevronDown,
+  LoaderCircle,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useToast } from '../Toast';
@@ -82,6 +83,10 @@ export default function LibraryPanel({
   const [movingItem, setMovingItem] = useState(null);
   const [renamingFolder, setRenamingFolder] = useState(null);
   const [importing, setImporting] = useState(false);
+  const [quizImportBusy, setQuizImportBusy] = useState(false);
+  const [quizImportProgress, setQuizImportProgress] = useState(null);
+  const [creatingFolders, setCreatingFolders] = useState(false);
+  const [folderProgress, setFolderProgress] = useState(null);
   const [expandedFolders, setExpandedFolders] = useState(() => new Set());
   const [folderPaths, setFolderPaths] = useState('');
   const { showToast } = useToast();
@@ -108,8 +113,9 @@ export default function LibraryPanel({
 
   const handleImport = async (event) => {
     const file = event.target.files?.[0]; event.target.value = '';
-    if (!file) return;
-    setImporting(true);
+    if (!file || quizImportBusy) return;
+    setQuizImportBusy(true);
+    setQuizImportProgress({ done: 0, total: 0 });
     try {
       let imported = [];
       if (file.name.toLowerCase().endsWith('.json')) {
@@ -133,17 +139,20 @@ export default function LibraryPanel({
         imported = [...byTitle.values()];
       }
       if (!imported.length || imported.length > 100) throw new Error('Import must include between 1 and 100 quizzes.');
+      setQuizImportProgress({ done: 0, total: imported.length });
       let count = 0;
       for (const quiz of imported) {
         if (!quiz || typeof quiz.title !== 'string' || !quiz.title.trim() || !Array.isArray(quiz.draftQuestions)) throw new Error('Each quiz needs a title and a draftQuestions array. Download the template for the supported format.');
         if (quiz.draftQuestions.length > 500) throw new Error(`Quiz "${quiz.title}" has over 500 questions.`);
         await api.post('/api/library/quizzes', { title: quiz.title.trim().slice(0, 160), subject: String(quiz.subject || 'General').slice(0, 80), description: String(quiz.description || '').slice(0, 2000), folderId: currentFolderId, settings: quiz.settings || { passMark: 50, shuffleOptions: false }, draftQuestions: quiz.draftQuestions });
         count += 1;
+        setQuizImportProgress({ done: count, total: imported.length });
       }
       await onRefresh();
+      setImporting(false);
       showToast(`Imported ${count} quiz${count === 1 ? '' : 'zes'} into this folder.`);
     } catch (error) { showToast(error.message || 'Could not import the quiz file.', 'error'); }
-    finally { setImporting(false); }
+    finally { setQuizImportBusy(false); setQuizImportProgress(null); }
   };
 
   const download = (name, content, type) => {
@@ -172,6 +181,7 @@ export default function LibraryPanel({
       });
       download('roster-quizzes.csv', lines.join('\r\n'), 'text/csv;charset=utf-8');
     }
+    showToast(`Exported ${list.length} quiz${list.length === 1 ? '' : 'zes'} as ${format.toUpperCase()}.`);
   };
 
   const exportFolders = (format) => {
@@ -196,6 +206,7 @@ export default function LibraryPanel({
       const lines = ['path,is_subject', ...list.map((item) => [item.path, item.isSubject ? 'true' : 'false'].map(quote).join(','))];
       download('roster-folders.csv', lines.join('\r\n'), 'text/csv;charset=utf-8');
     }
+    showToast(`Exported ${list.length} folder${list.length === 1 ? '' : 's'} as ${format.toUpperCase()}.`);
   };
 
   const breadcrumbs = useMemo(() => {
@@ -509,17 +520,17 @@ export default function LibraryPanel({
         )}
       </div>
 
-      {importing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e)=>{if(e.target===e.currentTarget)setImporting(false)}}><div className="w-full max-w-lg rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3" style={{borderColor:'var(--eval-border-strong)'}} role="dialog" aria-modal="true" aria-labelledby="quiz-import-title"><div className="flex items-start justify-between gap-3"><div><h3 id="quiz-import-title" className="text-sm font-semibold">Import quizzes</h3><p className="mt-0.5 text-xs" style={{color:'var(--eval-muted)'}}>Choose a JSON or CSV quiz file. It will be added to the current folder.</p></div><button type="button" onClick={()=>setImporting(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md">×</button></div><div className="grid gap-2 sm:grid-cols-2"><label className="eval-btn-secondary cursor-pointer justify-center text-xs"><Upload className="h-4 w-4"/> Import JSON<input type="file" accept=".json,application/json" className="sr-only" onChange={handleImport}/></label><label className="eval-btn-secondary cursor-pointer justify-center text-xs"><Upload className="h-4 w-4"/> Import CSV<input type="file" accept=".csv,text/csv" className="sr-only" onChange={handleImport}/></label></div><p className="text-xs" style={{color:'var(--eval-muted)'}}>Download a sample JSON or CSV file, or read the format guide before importing.</p><div className="flex flex-wrap gap-4 text-xs"><a className="underline" href="/templates/quiz-import-sample.json" download>Sample JSON</a><a className="underline" href="/templates/quiz-import-sample.csv" download>Sample CSV</a><a className="underline" href="/templates/quiz-import-format.md" download>Format guide</a></div></div></div>}
+      {importing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e)=>{if(e.target===e.currentTarget && !quizImportBusy)setImporting(false)}}><div className="w-full max-w-lg rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3" style={{borderColor:'var(--eval-border-strong)'}} role="dialog" aria-modal="true" aria-labelledby="quiz-import-title"><div className="flex items-start justify-between gap-3"><div><h3 id="quiz-import-title" className="text-sm font-semibold">Import quizzes</h3><p className="mt-0.5 text-xs" style={{color:'var(--eval-muted)'}}>Choose a JSON or CSV quiz file. It will be added to the current folder.</p></div><button type="button" disabled={quizImportBusy} onClick={()=>setImporting(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md disabled:opacity-40">×</button></div><div className="grid gap-2 sm:grid-cols-2"><label className={`eval-btn-secondary justify-center text-xs ${quizImportBusy ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>{quizImportBusy ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Upload className="h-4 w-4"/>} Import JSON<input type="file" accept=".json,application/json" className="sr-only" disabled={quizImportBusy} onChange={handleImport}/></label><label className={`eval-btn-secondary justify-center text-xs ${quizImportBusy ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>{quizImportBusy ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Upload className="h-4 w-4"/>} Import CSV<input type="file" accept=".csv,text/csv" className="sr-only" disabled={quizImportBusy} onChange={handleImport}/></label></div>{quizImportBusy && quizImportProgress && (<div className="space-y-1.5"><div className="flex items-center justify-between text-[11px]" style={{color:'var(--eval-muted)'}}><span className="inline-flex items-center gap-1.5"><LoaderCircle className="h-3 w-3 animate-spin" style={{color:'var(--eval-accent)'}}/>Importing quizzes…</span><span className="font-mono">{quizImportProgress.total ? `${quizImportProgress.done}/${quizImportProgress.total}` : 'Reading file…'}</span></div><div className="h-1.5 w-full overflow-hidden rounded-full" style={{backgroundColor:'var(--eval-surface-muted)'}}><div className="h-full transition-all" style={{width:`${quizImportProgress.total ? Math.round((quizImportProgress.done / quizImportProgress.total) * 100) : 30}%`, backgroundColor:'var(--eval-accent)'}}/></div></div>)}<p className="text-xs" style={{color:'var(--eval-muted)'}}>Download a sample JSON or CSV file, or read the format guide before importing.</p><div className="flex flex-wrap gap-4 text-xs"><a className="underline" href="/templates/quiz-import-sample.json" download>Sample JSON</a><a className="underline" href="/templates/quiz-import-sample.csv" download>Sample CSV</a><a className="underline" href="/templates/quiz-import-format.md" download>Format guide</a></div></div></div>}
 
       {/* New / Import Folder Modal */}
       {showNewFolder && !showTrash && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e)=>{if(e.target===e.currentTarget)setShowNewFolder(false)}}><form onSubmit={async(e)=>{e.preventDefault(); try { const paths=folderPaths.split(/\r?\n/).map(x=>x.trim()).filter(Boolean); if(!paths.length) throw new Error('Enter at least one folder path.'); for(const path of paths){ let parentId=currentFolderId; for(const part of path.split('/').map(x=>x.trim()).filter(Boolean)){ let existing=folders.find(f=>f.name.toLowerCase()===part.toLowerCase()&&(f.parentId||null)===parentId); if(!existing){ const res=await api.post('/api/library/folders',{name:part,parentId,isSubject:!parentId&&newFolderIsSubject}); existing=res.folder||res; } parentId=existing.id; }} setFolderPaths('');setShowNewFolder(false);await onRefresh();showToast('Folder structure created.'); } catch(err){showToast(err.message||'Could not create folders.','error')} }} className="w-full max-w-lg rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3" style={{borderColor:'var(--eval-border-strong)'}} role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e)=>{if(e.target===e.currentTarget && !creatingFolders)setShowNewFolder(false)}}><form onSubmit={async(e)=>{e.preventDefault(); if(creatingFolders) return; setCreatingFolders(true); try { const paths=folderPaths.split(/\r?\n/).map(x=>x.trim()).filter(Boolean); if(!paths.length) throw new Error('Enter at least one folder path.'); const folderCache=[...folders]; setFolderProgress({done:0,total:paths.length,current:''}); let done=0; let created=0; for(const path of paths){ let parentId=currentFolderId; const parts=path.split('/').map(x=>x.trim()).filter(Boolean); for(const part of parts){ setFolderProgress({done,total:paths.length,current:part}); let existing=folderCache.find(f=>f.name.toLowerCase()===part.toLowerCase()&&(f.parentId||null)===parentId); if(!existing){ const res=await api.post('/api/library/folders',{name:part,parentId,isSubject:!parentId&&newFolderIsSubject}); existing=res.folder||res; folderCache.push(existing); created+=1; } parentId=existing.id; } done+=1; setFolderProgress({done,total:paths.length,current:''}); } setFolderPaths('');setShowNewFolder(false);await onRefresh();showToast(created ? `Created ${created} folder${created === 1 ? '' : 's'}.` : 'All folders already exist.'); } catch(err){showToast(err.message||'Could not create folders.','error')} finally { setCreatingFolders(false); setFolderProgress(null); } }} className="w-full max-w-lg rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3" style={{borderColor:'var(--eval-border-strong)'}} role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 id="folder-modal-title" className="text-sm font-semibold">{currentFolderId ? 'Create or import subfolders' : 'Create or import subject folders'}</h3>
               <p className="mt-0.5 text-xs" style={{color:'var(--eval-muted)'}}>Enter one folder path per line, or load a CSV / JSON structure file.</p>
             </div>
-            <button type="button" onClick={() => setShowNewFolder(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md">×</button>
+            <button type="button" disabled={creatingFolders} onClick={() => setShowNewFolder(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md disabled:opacity-40">×</button>
           </div>
           <div className="flex-1 min-w-[200px]">
             <label htmlFor="newFldName" className="block text-xs font-medium mb-1">
@@ -531,6 +542,7 @@ export default function LibraryPanel({
               placeholder="e.g. Data Structures / Week 1 / Practice"
               value={folderPaths}
               onChange={(e)=>setFolderPaths(e.target.value)}
+              disabled={creatingFolders}
               required
             />
           </div>
@@ -540,15 +552,32 @@ export default function LibraryPanel({
                 type="checkbox"
                 checked={newFolderIsSubject}
                 onChange={(e) => setNewFolderIsSubject(e.target.checked)}
+                disabled={creatingFolders}
               />
               Mark top-level folders as Subject containers
             </label>
           )}
-          <div className="flex flex-wrap items-center gap-3 text-xs"><label className="eval-btn-secondary cursor-pointer py-1.5 h-8 text-xs"><Upload className="h-3.5 w-3.5"/>Load CSV / JSON structure<input type="file" accept=".csv,.json,text/csv,application/json" className="sr-only" onChange={handleFolderFile}/></label><a className="underline" href="/templates/folder-import-sample.json" download>JSON sample</a><a className="underline" href="/templates/folder-import-sample.csv" download>CSV sample</a></div>
+          <div className="flex flex-wrap items-center gap-3 text-xs"><label className={`eval-btn-secondary py-1.5 h-8 text-xs ${creatingFolders ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}><Upload className="h-3.5 w-3.5"/>Load CSV / JSON structure<input type="file" accept=".csv,.json,text/csv,application/json" className="sr-only" disabled={creatingFolders} onChange={handleFolderFile}/></label><a className="underline" href="/templates/folder-import-sample.json" download>JSON sample</a><a className="underline" href="/templates/folder-import-sample.csv" download>CSV sample</a></div>
+          {creatingFolders && folderProgress && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]" style={{color:'var(--eval-muted)'}}>
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <LoaderCircle className="h-3 w-3 animate-spin shrink-0" style={{color:'var(--eval-accent)'}}/>
+                  {folderProgress.current ? `Creating "${folderProgress.current}"…` : 'Saving folders…'}
+                </span>
+                <span className="font-mono shrink-0">{folderProgress.done}/{folderProgress.total}</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full" style={{backgroundColor:'var(--eval-surface-muted)'}}>
+                <div className="h-full transition-all" style={{width:`${folderProgress.total ? Math.round((folderProgress.done / folderProgress.total) * 100) : 20}%`, backgroundColor:'var(--eval-accent)'}}/>
+              </div>
+            </div>
+          )}
           <p className="text-[11px]" style={{color:'var(--eval-muted)'}}>Use <code className="font-mono">/</code> to create nested folders. JSON files can include a <code className="font-mono">folders</code> array; CSV files should include a <code className="font-mono">path</code> column.</p>
           <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setShowNewFolder(false)} className="eval-btn-secondary text-xs h-9 py-1.5">Cancel</button>
-            <button type="submit" className="eval-btn-primary text-xs h-9 py-1.5">Create folders</button>
+            <button type="button" disabled={creatingFolders} onClick={() => setShowNewFolder(false)} className="eval-btn-secondary text-xs h-9 py-1.5">Cancel</button>
+            <button type="submit" disabled={creatingFolders} className="eval-btn-primary text-xs h-9 py-1.5">
+              {creatingFolders ? <><LoaderCircle className="h-3.5 w-3.5 animate-spin"/>Creating…</> : 'Create folders'}
+            </button>
           </div>
         </form></div>
       )}

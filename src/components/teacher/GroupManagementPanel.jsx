@@ -6,6 +6,7 @@ import {
   Folder,
   FolderPlus,
   Home,
+  LoaderCircle,
   Move,
   Pencil,
   Search,
@@ -63,6 +64,7 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
   const [targetParentId, setTargetParentId] = useState(null);
   const [dialog, setDialog] = useState(null); // 'create' | 'edit' | 'import' | null
   const [importText, setImportText] = useState('');
+  const [importProgress, setImportProgress] = useState(null);
   const [movingGroup, setMovingGroup] = useState(null);
   const [deleteId, setDeleteId] = useState('');
   const [expandedGroups, setExpandedGroups] = useState(() => new Set());
@@ -329,6 +331,7 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
       const lines = ['path,description', ...list.map((item) => [item.path, item.description].map(quote).join(','))];
       downloadFile('roster-groups.csv', lines.join('\r\n'), 'text/csv;charset=utf-8');
     }
+    showToast(`Exported ${list.length} group${list.length === 1 ? '' : 's'} as ${format.toUpperCase()}.`);
   };
 
   const handleGroupFile = async (event) => {
@@ -371,9 +374,11 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
     const lines = importText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (!lines.length || busy) return;
     setBusy(true);
+    setImportProgress({ done: 0, total: lines.length });
     try {
       const cache = [...groups];
       let createdCount = 0;
+      let done = 0;
       for (const line of lines) {
         const [rawPath, ...descParts] = line.split('|');
         const rowDesc = descParts.join('|').trim().slice(0, 300);
@@ -397,15 +402,18 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
           }
           parentId = existing.id;
         }
+        done += 1;
+        setImportProgress({ done, total: lines.length });
       }
       setImportText('');
       setDialog(null);
       await onRefresh();
-      showToast(`Imported ${createdCount} group${createdCount === 1 ? '' : 's'}.`);
+      showToast(createdCount ? `Imported ${createdCount} group${createdCount === 1 ? '' : 's'}.` : 'All groups already exist.');
     } catch (err) {
       showToast(err.message || 'Could not import groups.', 'error');
     } finally {
       setBusy(false);
+      setImportProgress(null);
     }
   };
 
@@ -983,12 +991,26 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
               <a className="underline" href="/templates/group-import-sample.json" download>JSON sample</a>
               <a className="underline" href="/templates/group-import-sample.csv" download>CSV sample</a>
             </div>
+            {busy && importProgress && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <LoaderCircle className="h-3 w-3 animate-spin" style={{ color: 'var(--eval-accent)' }} />
+                    Importing groups…
+                  </span>
+                  <span className="font-mono">{importProgress.done}/{importProgress.total}</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--eval-surface-muted)' }}>
+                  <div className="h-full transition-all" style={{ width: `${Math.round((importProgress.done / Math.max(importProgress.total, 1)) * 100)}%`, backgroundColor: 'var(--eval-accent)' }} />
+                </div>
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setDialog(null)} className="eval-btn-secondary h-9 py-1.5 text-xs">
+              <button type="button" disabled={busy} onClick={() => setDialog(null)} className="eval-btn-secondary h-9 py-1.5 text-xs">
                 Cancel
               </button>
               <button type="submit" disabled={busy} className="eval-btn-primary h-9 py-1.5 text-xs">
-                Import groups
+                {busy ? <><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Importing…</> : 'Import groups'}
               </button>
             </div>
           </form>
