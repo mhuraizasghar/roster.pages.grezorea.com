@@ -23,6 +23,7 @@ import {
 import { api } from '../../lib/api';
 import { useToast } from '../Toast';
 import ActionMenu from '../ActionMenu';
+import ProgressOverlay from '../ProgressOverlay';
 
 const LIBRARY_ORDER_KEY = 'roster.library.order.v1';
 
@@ -101,6 +102,9 @@ export default function LibraryPanel({
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
   const [selectionMode, setSelectionMode] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [opProgress, setOpProgress] = useState(null);
+  const [folderImportFile, setFolderImportFile] = useState('');
+  const [folderViewMode, setFolderViewMode] = useState('text');
   const [expandedFolders, setExpandedFolders] = useState(() => new Set());
   const [folderPaths, setFolderPaths] = useState('');
   const { showToast } = useToast();
@@ -152,21 +156,37 @@ export default function LibraryPanel({
         });
         imported = [...byTitle.values()];
       }
-      if (!imported.length || imported.length > 100) throw new Error('Import must include between 1 and 100 quizzes.');
-      setQuizImportProgress({ done: 0, total: imported.length });
-      let count = 0;
-      for (const quiz of imported) {
-        if (!quiz || typeof quiz.title !== 'string' || !quiz.title.trim() || !Array.isArray(quiz.draftQuestions)) throw new Error('Each quiz needs a title and a draftQuestions array. Download the template for the supported format.');
+      if (!imported.length || imported.length > 500) throw new Error('Import must include between 1 and 500 quizzes.');
+      const prepared = imported.map((quiz) => {
+        if (!quiz || typeof quiz.title !== 'string' || !quiz.title.trim() || !Array.isArray(quiz.draftQuestions)) {
+          throw new Error('Each quiz needs a title and a draftQuestions array. Download the template for the supported format.');
+        }
         if (quiz.draftQuestions.length > 500) throw new Error(`Quiz "${quiz.title}" has over 500 questions.`);
-        await api.post('/api/library/quizzes', { title: quiz.title.trim().slice(0, 160), subject: String(quiz.subject || 'General').slice(0, 80), description: String(quiz.description || '').slice(0, 2000), folderId: currentFolderId, settings: quiz.settings || { passMark: 50, shuffleOptions: false }, draftQuestions: quiz.draftQuestions });
-        count += 1;
-        setQuizImportProgress({ done: count, total: imported.length });
+        return {
+          title: quiz.title.trim().slice(0, 160),
+          subject: String(quiz.subject || 'General').slice(0, 80),
+          description: String(quiz.description || '').slice(0, 2000),
+          folderId: currentFolderId,
+          settings: quiz.settings || { passMark: 50, shuffleOptions: false },
+          draftQuestions: quiz.draftQuestions,
+        };
+      });
+      setQuizImportProgress({ done: 0, total: prepared.length });
+      setOpProgress({ title: 'Importing Quizzes', fileName: file.name, totalRows: prepared.length, done: 0, total: prepared.length });
+      let count = 0;
+      const CHUNK = 25;
+      for (let i = 0; i < prepared.length; i += CHUNK) {
+        const chunk = prepared.slice(i, i + CHUNK);
+        await api.post('/api/library/quizzes/bulk', { items: chunk });
+        count += chunk.length;
+        setQuizImportProgress({ done: count, total: prepared.length });
+        setOpProgress({ title: 'Importing Quizzes', fileName: file.name, totalRows: prepared.length, done: count, total: prepared.length });
       }
       await onRefresh();
       setImporting(false);
       showToast(`Imported ${count} quiz${count === 1 ? '' : 'zes'} into this folder.`);
     } catch (error) { showToast(error.message || 'Could not import the quiz file.', 'error'); }
-    finally { setQuizImportBusy(false); setQuizImportProgress(null); }
+    finally { setQuizImportBusy(false); setQuizImportProgress(null); setOpProgress(null); }
   };
 
   const download = (name, content, type) => {
@@ -364,21 +384,38 @@ export default function LibraryPanel({
   const handleBulkMoveToTrash = async () => {
     if (!selectedKeys.size || bulkBusy) return;
     setBulkBusy(true);
+    const items = [...selectedKeys];
+    const total = items.length;
+    setOpProgress({ title: 'Moving to Trash', done: 0, total });
     try {
-      const items = [...selectedKeys];
-      for (const itemKey of items) {
-        const [kind, id] = itemKey.split(':');
-        await api.del(`/api/library/${kind === 'folder' ? 'folders' : 'quizzes'}/${id}`);
-        if (kind === 'folder' && currentFolderId === id) setCurrentFolderId(null);
+      const CHUNK = 50;
+      let done = 0;
+      for (let i = 0; i < total; i += CHUNK) {
+        const slice = items.slice(i, i + CHUNK);
+        const folderIds = [];
+        const quizIds = [];
+        for (const itemKey of slice) {
+          const [kind, id] = itemKey.split(':');
+          if (kind === 'folder') {
+            folderIds.push(id);
+            if (currentFolderId === id) setCurrentFolderId(null);
+          } else {
+            quizIds.push(id);
+          }
+        }
+        await api.post('/api/library/bulk-trash', { folderIds, quizIds });
+        done += slice.length;
+        setOpProgress({ title: 'Moving to Trash', done, total });
       }
       setSelectedKeys(new Set());
       setSelectionMode(false);
       await onRefresh();
-      showToast(`Moved ${items.length} item${items.length === 1 ? '' : 's'} to Trash.`, 'info');
+      showToast(`Moved ${total} item${total === 1 ? '' : 's'} to Trash.`, 'info');
     } catch (err) {
       showToast(err.message || 'Could not delete selected items.', 'error');
     } finally {
       setBulkBusy(false);
+      setOpProgress(null);
     }
   };
 
@@ -405,30 +442,62 @@ export default function LibraryPanel({
   const handleRestoreAll = async () => {
     if (bulkBusy || trashCount === 0) return;
     setBulkBusy(true);
+    const total = trashCount;
+    setOpProgress({ title: 'Restoring from Trash', done: 0, total });
     try {
-      for (const f of trashFolders) await api.post(`/api/library/folders/${f.id}/restore`, {});
-      for (const q of trashQuizzes) await api.post(`/api/library/quizzes/${q.id}/restore`, {});
+      const CHUNK = 50;
+      let done = 0;
+      const all = [
+        ...trashFolders.map((f) => ({ kind: 'folder', id: f.id })),
+        ...trashQuizzes.map((q) => ({ kind: 'quiz', id: q.id })),
+      ];
+      for (let i = 0; i < all.length; i += CHUNK) {
+        const slice = all.slice(i, i + CHUNK);
+        await api.post('/api/library/bulk-restore', {
+          folderIds: slice.filter((x) => x.kind === 'folder').map((x) => x.id),
+          quizIds: slice.filter((x) => x.kind === 'quiz').map((x) => x.id),
+        });
+        done += slice.length;
+        setOpProgress({ title: 'Restoring from Trash', done, total });
+      }
       await onRefresh();
-      showToast(`Restored ${trashCount} item${trashCount === 1 ? '' : 's'} from Trash.`);
+      showToast(`Restored ${total} item${total === 1 ? '' : 's'} from Trash.`);
     } catch (err) {
       showToast(err.message || 'Could not restore all items.', 'error');
     } finally {
       setBulkBusy(false);
+      setOpProgress(null);
     }
   };
 
   const handleEmptyTrash = async () => {
     if (bulkBusy || trashCount === 0) return;
     setBulkBusy(true);
+    const total = trashCount;
+    setOpProgress({ title: 'Emptying Trash Permanently', done: 0, total });
     try {
-      for (const q of trashQuizzes) await api.del(`/api/library/quizzes/${q.id}?permanent=true`);
-      for (const f of trashFolders) await api.del(`/api/library/folders/${f.id}?permanent=true`);
+      const CHUNK = 50;
+      let done = 0;
+      const all = [
+        ...trashQuizzes.map((q) => ({ kind: 'quiz', id: q.id })),
+        ...trashFolders.map((f) => ({ kind: 'folder', id: f.id })),
+      ];
+      for (let i = 0; i < all.length; i += CHUNK) {
+        const slice = all.slice(i, i + CHUNK);
+        await api.post('/api/library/bulk-delete', {
+          folderIds: slice.filter((x) => x.kind === 'folder').map((x) => x.id),
+          quizIds: slice.filter((x) => x.kind === 'quiz').map((x) => x.id),
+        });
+        done += slice.length;
+        setOpProgress({ title: 'Emptying Trash Permanently', done, total });
+      }
       await onRefresh();
       showToast('Trash emptied permanently.', 'info');
     } catch (err) {
       showToast(err.message || 'Could not empty Trash.', 'error');
     } finally {
       setBulkBusy(false);
+      setOpProgress(null);
     }
   };
 
@@ -537,6 +606,26 @@ export default function LibraryPanel({
     return <React.Fragment key={`tree-${folder.id}`}><div className="flex items-center gap-1 py-1" style={{paddingLeft:`${depth * 16}px`}}><button type="button" onClick={()=>setExpandedFolders(old=>{const next=new Set(old);next.has(folder.id)?next.delete(folder.id):next.add(folder.id);return next})} aria-label={`${expanded?'Collapse':'Expand'} ${folder.name}`} className="p-1"><ChevronRight className={`h-3.5 w-3.5 transition-transform ${expanded?'rotate-90':''}`}/></button><Folder className="h-3.5 w-3.5"/><button type="button" onClick={()=>{setSearch('');setCurrentFolderId(folder.id)}} className="min-w-0 truncate text-left text-xs hover:underline">{folder.name}</button><span className="ml-auto pr-2 text-[10px]" style={{color:'var(--eval-muted)'}}>{children.length+files.length} items</span></div>{expanded&&<>{children.map((child)=>renderFolderTree(child,depth+1))}{files.map((quiz)=><button key={`tree-q-${quiz.id}`} type="button" onClick={()=>onEditQuiz(quiz)} className="flex w-full items-center gap-2 py-1 text-left text-xs" style={{paddingLeft:`${(depth+1)*16+24}px`}}><FileText className="h-3.5 w-3.5"/>{quiz.title}</button>)}</>}</React.Fragment>;
   };
 
+  const folderPreviewTree = useMemo(() => {
+    const lines = folderPaths.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    const root = new Map();
+    let uniqueCount = 0;
+    for (const line of lines) {
+      const parts = line.split('/').map((x) => x.trim()).filter(Boolean);
+      let cursor = root;
+      for (const part of parts) {
+        const key = part.toLowerCase();
+        if (!cursor.has(key)) {
+          cursor.set(key, { name: part, children: new Map() });
+          uniqueCount += 1;
+        }
+        cursor = cursor.get(key).children;
+      }
+    }
+    const toArray = (map) => [...map.values()].map((n) => ({ name: n.name, children: toArray(n.children) }));
+    return { roots: toArray(root), pathCount: lines.length, uniqueCount };
+  }, [folderPaths]);
+
   const handleFolderFile = async (event) => {
     const file = event.target.files?.[0]; event.target.value = '';
     if (!file) return;
@@ -548,14 +637,17 @@ export default function LibraryPanel({
         const foldersInFile = Array.isArray(parsed) ? parsed : parsed.folders;
         if (!Array.isArray(foldersInFile)) throw new Error('JSON needs a folders array.');
         paths = foldersInFile.map((item) => typeof item === 'string' ? item : item.path || [item.parentPath, item.name].filter(Boolean).join('/'));
-      } else paths = parseCsv(content).map((row) => row.path || row.folder_path || row.folder || row.name).filter(Boolean);
+      } else paths = parseCsv(content).map((row) => row.path || row.folder_path || row.folder || row.name || Object.values(row)[0]).filter(Boolean);
       if (!paths.length) throw new Error('No folder paths were found in that file.');
+      setFolderImportFile(file.name);
       setFolderPaths(paths.join('\n'));
+      setFolderViewMode('map');
     } catch (error) { showToast(error.message || 'Could not read folder structure.', 'error'); }
   };
 
   return (
     <div className="space-y-4">
+      <ProgressOverlay progress={opProgress} />
       {/* Compact single-row library controls (body bg, bottom-border search, no radius) */}
       <div className="py-1" style={{ backgroundColor: 'var(--eval-bg)' }}>
         {showTrash ? (
@@ -635,27 +727,52 @@ export default function LibraryPanel({
 
       {/* New / Import Folder Modal */}
       {showNewFolder && !showTrash && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e)=>{if(e.target===e.currentTarget && !creatingFolders)setShowNewFolder(false)}}><form onSubmit={async(e)=>{e.preventDefault(); if(creatingFolders) return; setCreatingFolders(true); try { const paths=folderPaths.split(/\r?\n/).map(x=>x.trim()).filter(Boolean); if(!paths.length) throw new Error('Enter at least one folder path.'); const folderCache=[...folders]; setFolderProgress({done:0,total:paths.length,current:''}); let done=0; let created=0; for(const path of paths){ let parentId=currentFolderId; const parts=path.split('/').map(x=>x.trim()).filter(Boolean); for(const part of parts){ setFolderProgress({done,total:paths.length,current:part}); let existing=folderCache.find(f=>String(f.name||'').trim().toLowerCase()===part.toLowerCase()&&(f.parentId||null)===parentId); if(!existing){ const res=await api.post('/api/library/folders',{name:part,parentId,isSubject:!parentId&&newFolderIsSubject}); existing=res.folder||res; folderCache.push(existing); created+=1; } parentId=existing.id; } done+=1; setFolderProgress({done,total:paths.length,current:''}); } setFolderPaths('');setShowNewFolder(false);await onRefresh();showToast(created ? `Created ${created} folder${created === 1 ? '' : 's'}.` : 'All folders already exist.'); } catch(err){showToast(err.message||'Could not create folders.','error')} finally { setCreatingFolders(false); setFolderProgress(null); } }} className="w-full max-w-lg rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3" style={{borderColor:'var(--eval-border-strong)'}} role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
-          <div className="flex items-start justify-between gap-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" onMouseDown={(e)=>{if(e.target===e.currentTarget && !creatingFolders)setShowNewFolder(false)}}><form onSubmit={async(e)=>{e.preventDefault(); if(creatingFolders) return; setCreatingFolders(true); try { const paths=folderPaths.split(/\r?\n/).map(x=>x.trim()).filter(Boolean); if(!paths.length) throw new Error('Enter at least one folder path.'); const folderCache=[...folders]; const splitPaths=paths.map(p=>p.split('/').map(x=>x.trim()).filter(Boolean)).filter(parts=>parts.length>0); const maxDepth=splitPaths.reduce((m,parts)=>Math.max(m,parts.length),0); const parentByPath=new Map(splitPaths.map((_,i)=>[i,currentFolderId])); setFolderProgress({done:0,total:paths.length,current:''}); setOpProgress({title:'Creating Folders',fileName:folderImportFile||undefined,totalRows:paths.length,done:0,total:paths.length}); let created=0; for(let depth=0;depth<maxDepth;depth+=1){ const toCreateMap=new Map(); for(let i=0;i<splitPaths.length;i+=1){ const parts=splitPaths[i]; if(depth>=parts.length) continue; const part=parts[depth]; const pId=parentByPath.get(i)||null; const key=`${pId||''}::${part.toLowerCase()}`; let existing=folderCache.find(f=>String(f.name||'').trim().toLowerCase()===part.toLowerCase()&&(f.parentId||null)===pId); if(!existing&&!toCreateMap.has(key)){ toCreateMap.set(key,{name:part,parentId:pId,isSubject:!pId&&newFolderIsSubject}); } } const batchItems=[...toCreateMap.values()]; const CHUNK=50; for(let c=0;c<batchItems.length;c+=CHUNK){ const slice=batchItems.slice(c,c+CHUNK); const res=await api.post('/api/library/folders/bulk',{items:slice}); const createdList=res.folders||[]; folderCache.push(...createdList); created+=createdList.length; } for(let i=0;i<splitPaths.length;i+=1){ const parts=splitPaths[i]; if(depth>=parts.length) continue; const part=parts[depth]; const pId=parentByPath.get(i)||null; const match=folderCache.find(f=>String(f.name||'').trim().toLowerCase()===part.toLowerCase()&&(f.parentId||null)===pId); if(match) parentByPath.set(i,match.id); } const doneNow=splitPaths.filter(parts=>parts.length<=depth+1).length; setFolderProgress({done:doneNow,total:paths.length,current:`Level ${depth+1}/${maxDepth}`}); setOpProgress({title:'Creating Folders',fileName:folderImportFile||undefined,totalRows:paths.length,done:doneNow,total:paths.length,detail:`Level ${depth+1} of ${maxDepth}`}); } setFolderPaths('');setFolderImportFile('');setShowNewFolder(false);await onRefresh();showToast(created ? `Created ${created} folder${created === 1 ? '' : 's'}.` : 'All folders already exist.'); } catch(err){showToast(err.message||'Could not create folders.','error')} finally { setCreatingFolders(false); setFolderProgress(null); setOpProgress(null); } }} className="w-full max-w-2xl rounded-md border bg-[var(--eval-bg)] p-3.5 sm:p-4 shadow-lg space-y-2.5" style={{borderColor:'var(--eval-border-strong)'}} role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
+          <div className="flex items-center justify-between gap-3">
             <div>
               <h3 id="folder-modal-title" className="text-sm font-semibold">{currentFolderId ? 'Create or import subfolders' : 'Create or import subject folders'}</h3>
-              <p className="mt-0.5 text-xs" style={{color:'var(--eval-muted)'}}>Enter one folder path per line, or load a CSV / JSON structure file.</p>
+              <p className="text-[11px]" style={{color:'var(--eval-muted)'}}>{folderImportFile ? `${folderImportFile} · ${folderPreviewTree.pathCount} paths (${folderPreviewTree.uniqueCount} folders)` : 'Enter one folder path per line, or load a CSV / JSON structure file.'}</p>
             </div>
-            <button type="button" disabled={creatingFolders} onClick={() => setShowNewFolder(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md disabled:opacity-40">×</button>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="inline-flex rounded border p-0.5 text-[11px]" style={{borderColor:'var(--eval-border-strong)',backgroundColor:'var(--eval-surface)'}}>
+                <button type="button" onClick={()=>setFolderViewMode('map')} className={`px-2 py-0.5 rounded-sm transition-colors ${folderViewMode==='map'?'font-semibold bg-[var(--eval-surface-muted)]':''}`} style={{color:folderViewMode==='map'?'var(--eval-ink)':'var(--eval-muted)'}}>Folders map</button>
+                <button type="button" onClick={()=>setFolderViewMode('text')} className={`px-2 py-0.5 rounded-sm transition-colors ${folderViewMode==='text'?'font-semibold bg-[var(--eval-surface-muted)]':''}`} style={{color:folderViewMode==='text'?'var(--eval-ink)':'var(--eval-muted)'}}>Plain text</button>
+              </div>
+              <button type="button" disabled={creatingFolders} onClick={() => setShowNewFolder(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md disabled:opacity-40">×</button>
+            </div>
           </div>
           <div className="flex-1 min-w-[200px]">
-            <label htmlFor="newFldName" className="block text-xs font-medium mb-1">
-              {currentFolderId ? 'Subfolder Path(s)' : 'Subject or Folder Path(s)'}
-            </label>
-            <textarea
-              id="newFldName"
-              className="eval-input min-h-28 text-xs"
-              placeholder="e.g. Data Structures / Week 1 / Practice"
-              value={folderPaths}
-              onChange={(e)=>setFolderPaths(e.target.value)}
-              disabled={creatingFolders}
-              required
-            />
+            {folderViewMode === 'map' ? (
+              <div className="h-56 overflow-y-auto rounded border p-2.5 space-y-1 text-xs" style={{borderColor:'var(--eval-border-strong)',backgroundColor:'var(--eval-surface)'}}>
+                {folderPreviewTree.roots.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-xs" style={{color:'var(--eval-muted)'}}>No folders yet. Load a CSV/JSON file or switch to Plain text.</div>
+                ) : (
+                  (() => {
+                    const renderPreviewNode = (node, depth = 0, keyPrefix = '') => (
+                      <div key={`${keyPrefix}-${node.name}`}>
+                        <div className="flex items-center gap-1.5 py-0.5" style={{paddingLeft:`${depth * 16}px`}}>
+                          <Folder className="h-3.5 w-3.5 shrink-0" style={{color:'var(--eval-muted)'}} />
+                          <span className={depth === 0 ? 'font-medium' : ''}>{node.name}</span>
+                          {node.children.length > 0 && <span className="text-[10px] ml-auto" style={{color:'var(--eval-muted)'}}>{node.children.length}</span>}
+                        </div>
+                        {node.children.map((child, idx) => renderPreviewNode(child, depth + 1, `${keyPrefix}-${idx}`))}
+                      </div>
+                    );
+                    return folderPreviewTree.roots.map((node, idx) => renderPreviewNode(node, 0, `root-${idx}`));
+                  })()
+                )}
+              </div>
+            ) : (
+              <textarea
+                id="newFldName"
+                className="eval-input h-56 text-xs font-mono"
+                placeholder="e.g. Data Structures / Week 1 / Practice"
+                value={folderPaths}
+                onChange={(e)=>setFolderPaths(e.target.value)}
+                disabled={creatingFolders}
+                required
+              />
+            )}
           </div>
           {!currentFolderId && (
             <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
@@ -846,7 +963,7 @@ export default function LibraryPanel({
                     style={{ color: 'var(--status-fail)' }}
                   >
                     {bulkBusy ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
-                    {bulkBusy ? 'Moving…' : 'Move to Trash'}
+                    {bulkBusy && opProgress ? `Moving ${Math.round((opProgress.done / Math.max(1, opProgress.total)) * 100)}% (${opProgress.done}/${opProgress.total})` : bulkBusy ? 'Moving…' : 'Move to Trash'}
                   </button>
                 )}
                 <button

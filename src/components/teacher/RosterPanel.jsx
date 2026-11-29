@@ -3,6 +3,7 @@ import { Download, Search, Trash2, Upload, UserPlus, Check, Edit2, X, Mail, Load
 import { api } from '../../lib/api';
 import { useToast } from '../Toast';
 import ActionMenu from '../ActionMenu';
+import ProgressOverlay from '../ProgressOverlay';
 
 export default function RosterPanel({ entries, groups, onRefresh }) {
   const [singleEmail, setSingleEmail] = useState('');
@@ -22,6 +23,8 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [studentDialog, setStudentDialog] = useState('');
   const [resendingId, setResendingId] = useState('');
+  const [importFileName, setImportFileName] = useState('');
+  const [opProgress, setOpProgress] = useState(null);
   const { showToast } = useToast();
 
   const parseCsvRows = (text) => {
@@ -82,18 +85,47 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
         };
       });
       }
-      const res = await api.post('/api/roster/bulk', {
-        text: bulkText,
-        entries,
-        groupId: bulkGroupId || null,
+      setOpProgress({
+        title: 'Importing Students',
+        fileName: importFileName || undefined,
+        totalRows: entries.length,
+        done: 0,
+        total: entries.length,
       });
-      setImportReport(res);
+      const CHUNK = 100;
+      let importedCount = 0;
+      let duplicateCount = 0;
+      let invalidCount = 0;
+      const invalid = [];
+      for (let i = 0; i < entries.length; i += CHUNK) {
+        const chunk = entries.slice(i, i + CHUNK);
+        const res = await api.post('/api/roster/bulk', {
+          text: bulkText,
+          entries: chunk,
+          groupId: bulkGroupId || null,
+        });
+        importedCount += res.importedCount || 0;
+        duplicateCount += res.duplicateCount || 0;
+        invalidCount += res.invalidCount || 0;
+        if (Array.isArray(res.invalid)) invalid.push(...res.invalid);
+        setOpProgress({
+          title: 'Importing Students',
+          fileName: importFileName || undefined,
+          totalRows: entries.length,
+          done: Math.min(entries.length, i + chunk.length),
+          total: entries.length,
+        });
+      }
+      setImportReport({ importedCount, duplicateCount, invalidCount, invalid });
       setBulkText('');
+      setImportFileName('');
       setStudentDialog('');
-      showToast(`Imported ${res.importedCount} student(s).`);
+      showToast(`Imported ${importedCount} student(s).`);
       onRefresh();
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      setOpProgress(null);
     }
   };
 
@@ -106,8 +138,12 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
       if (file.name.toLowerCase().endsWith('.json')) {
         const parsed = JSON.parse(text); const students = Array.isArray(parsed) ? parsed : parsed.students;
         if (!Array.isArray(students)) throw new Error('JSON file must contain a students array.');
+        setImportFileName(file.name);
         setBulkText(JSON.stringify(students, null, 2));
-      } else setBulkText(text);
+      } else {
+        setImportFileName(file.name);
+        setBulkText(text);
+      }
     } catch (error) { showToast(error.message || 'Could not read that file.', 'error'); }
   };
 
@@ -222,6 +258,7 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
 
   return (
     <div className="space-y-4">
+      <ProgressOverlay progress={opProgress} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="text-sm font-semibold">Students</h2><p className="text-xs" style={{color:'var(--eval-muted)'}}>Manage roster access and group membership. Invited students become active after verifying their account.</p></div>
         <div className="flex gap-2"><button type="button" onClick={()=>setStudentDialog('single')} className="eval-btn-secondary py-2 text-xs"><UserPlus className="h-3.5 w-3.5"/>Add student</button><button type="button" onClick={()=>setStudentDialog('bulk')} className="eval-btn-primary py-2 text-xs"><Upload className="h-3.5 w-3.5"/>Import students</button></div>

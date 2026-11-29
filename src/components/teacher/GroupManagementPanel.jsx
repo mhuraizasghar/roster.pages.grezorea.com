@@ -18,6 +18,7 @@ import {
 import { api } from '../../lib/api';
 import { useToast } from '../Toast';
 import ActionMenu from '../ActionMenu';
+import ProgressOverlay from '../ProgressOverlay';
 
 const GROUP_ORDER_KEY = 'roster.groups.order.v1';
 
@@ -79,6 +80,8 @@ export default function GroupManagementPanel({
   const [dialog, setDialog] = useState(null); // 'create' | 'edit' | 'import' | null
   const [importText, setImportText] = useState('');
   const [importProgress, setImportProgress] = useState(null);
+  const [importFileName, setImportFileName] = useState('');
+  const [opProgress, setOpProgress] = useState(null);
   const [movingGroup, setMovingGroup] = useState(null);
   const [deleteId, setDeleteId] = useState('');
   const [expandedGroups, setExpandedGroups] = useState(() => new Set());
@@ -365,6 +368,7 @@ export default function GroupManagementPanel({
             return item.description ? `${p} | ${item.description}` : p;
           })
           .filter(Boolean);
+        setImportFileName(file.name);
         setImportText(lines.join('\n'));
       } else {
         const rows = parseCsvRows(content);
@@ -376,6 +380,7 @@ export default function GroupManagementPanel({
           })
           .filter(Boolean);
         if (!lines.length) throw new Error('No group paths were found in that CSV file.');
+        setImportFileName(file.name);
         setImportText(lines.join('\n'));
       }
     } catch (err) {
@@ -389,37 +394,77 @@ export default function GroupManagementPanel({
     if (!lines.length || busy) return;
     setBusy(true);
     setImportProgress({ done: 0, total: lines.length });
+    setOpProgress({
+      title: 'Importing Groups',
+      fileName: importFileName || undefined,
+      totalRows: lines.length,
+      done: 0,
+      total: lines.length,
+    });
     try {
       const cache = [...groups];
-      let createdCount = 0;
-      let done = 0;
-      for (const line of lines) {
+      const parsedLines = lines.map((line) => {
         const [rawPath, ...descParts] = line.split('|');
-        const rowDesc = descParts.join('|').trim().slice(0, 300);
-        const parts = rawPath.split('/').map((p) => p.trim()).filter(Boolean);
-        let parentId = currentGroupId || null;
-        for (let i = 0; i < parts.length; i += 1) {
-          const part = parts[i];
-          const isLeaf = i === parts.length - 1;
-          let existing = cache.find(
-            (g) => g.name.toLowerCase() === part.toLowerCase() && (g.parentId || null) === parentId,
+        return {
+          parts: rawPath.split('/').map((p) => p.trim()).filter(Boolean),
+          rowDesc: descParts.join('|').trim().slice(0, 300),
+        };
+      }).filter((x) => x.parts.length > 0);
+      const maxDepth = parsedLines.reduce((m, x) => Math.max(m, x.parts.length), 0);
+      const parentByLine = new Map(parsedLines.map((_, i) => [i, currentGroupId || null]));
+      let createdCount = 0;
+
+      for (let depth = 0; depth < maxDepth; depth += 1) {
+        const toCreateMap = new Map();
+        for (let i = 0; i < parsedLines.length; i += 1) {
+          const { parts, rowDesc } = parsedLines[i];
+          if (depth >= parts.length) continue;
+          const part = parts[depth];
+          const pId = parentByLine.get(i) || null;
+          const key = `${pId || ''}::${part.toLowerCase()}`;
+          const existing = cache.find(
+            (g) => String(g.name || '').toLowerCase() === part.toLowerCase() && (g.parentId || null) === pId,
           );
-          if (!existing) {
-            const res = await api.post('/api/groups', {
+          if (!existing && !toCreateMap.has(key)) {
+            toCreateMap.set(key, {
               name: part,
-              description: isLeaf ? rowDesc : '',
-              parentId,
+              description: depth === parts.length - 1 ? rowDesc : '',
+              parentId: pId,
             });
-            existing = res.group || res;
-            cache.push(existing);
-            createdCount += 1;
           }
-          parentId = existing.id;
         }
-        done += 1;
+        const batchItems = [...toCreateMap.values()];
+        const CHUNK = 50;
+        for (let c = 0; c < batchItems.length; c += CHUNK) {
+          const slice = batchItems.slice(c, c + CHUNK);
+          const res = await api.post('/api/groups/bulk', { items: slice });
+          const createdList = res.groups || [];
+          cache.push(...createdList);
+          createdCount += createdList.length;
+        }
+        for (let i = 0; i < parsedLines.length; i += 1) {
+          const { parts } = parsedLines[i];
+          if (depth >= parts.length) continue;
+          const part = parts[depth];
+          const pId = parentByLine.get(i) || null;
+          const match = cache.find(
+            (g) => String(g.name || '').toLowerCase() === part.toLowerCase() && (g.parentId || null) === pId,
+          );
+          if (match) parentByLine.set(i, match.id);
+        }
+        const done = parsedLines.filter((x) => x.parts.length <= depth + 1).length;
         setImportProgress({ done, total: lines.length });
+        setOpProgress({
+          title: 'Importing Groups',
+          fileName: importFileName || undefined,
+          totalRows: lines.length,
+          done,
+          total: lines.length,
+          detail: `Level ${depth + 1} of ${maxDepth}`,
+        });
       }
       setImportText('');
+      setImportFileName('');
       setDialog(null);
       await onRefresh();
       showToast(createdCount ? `Imported ${createdCount} group${createdCount === 1 ? '' : 's'}.` : 'All groups already exist.');
@@ -428,6 +473,7 @@ export default function GroupManagementPanel({
     } finally {
       setBusy(false);
       setImportProgress(null);
+      setOpProgress(null);
     }
   };
 
@@ -494,6 +540,7 @@ export default function GroupManagementPanel({
 
   return (
     <section className="space-y-4">
+      <ProgressOverlay progress={opProgress} />
       {/* Compact single-row group controls (body bg, bottom-border search, no radius) */}
       <div className="py-1" style={{ backgroundColor: 'var(--eval-bg)' }}>
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">

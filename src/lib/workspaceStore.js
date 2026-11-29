@@ -605,6 +605,69 @@ export async function workspaceRequest(method, path, rawBody = {}) {
     }
   }
 
+  if (isSupabaseConfigured && supabase && method === 'POST' && path === '/api/library/folders/bulk') {
+    const ownerId = await getTeacherProfileId();
+    if (!ownerId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
+    const rows = (body.items || []).map((item) => ({
+      owner_id: ownerId,
+      name: String(item.name || '').trim(),
+      parent_id: item.parentId || null,
+      is_subject: Boolean(item.isSubject),
+    })).filter((r) => r.name);
+    if (!rows.length) return { folders: [] };
+    const { data: inserted, error } = await supabase.from('folders').insert(rows).select('*');
+    if (error) throw error;
+    return { folders: (inserted || []).map((row) => ({ id: row.id, name: row.name, parentId: row.parent_id, isSubject: row.is_subject, createdAt: row.created_at, updatedAt: row.updated_at })) };
+  }
+
+  if (isSupabaseConfigured && supabase && method === 'POST' && path === '/api/library/quizzes/bulk') {
+    const ownerId = await getTeacherProfileId();
+    if (!ownerId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
+    const rows = (body.items || []).map((item) => ({
+      owner_id: ownerId,
+      title: item.title || 'Untitled Quiz',
+      subject: item.subject || 'General',
+      folder_id: item.folderId || null,
+      description: item.description || '',
+      settings: item.settings || { passMark: 50, shuffleOptions: false },
+      draft_questions: item.draftQuestions || [],
+    }));
+    if (!rows.length) return { quizzes: [] };
+    const { data: inserted, error } = await supabase.from('quizzes').insert(rows).select('*');
+    if (error) throw error;
+    return { quizzes: (inserted || []).map((row) => ({ id: row.id, title: row.title, subject: row.subject, folderId: row.folder_id, description: row.description || '', settings: row.settings || {}, draftQuestions: row.draft_questions || [], createdAt: row.created_at, updatedAt: row.updated_at })) };
+  }
+
+  if (isSupabaseConfigured && supabase && method === 'POST' && (path === '/api/library/bulk-trash' || path === '/api/library/bulk-restore' || path === '/api/library/bulk-delete')) {
+    const ownerId = await getTeacherProfileId();
+    if (!ownerId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
+    const folderIds = (body.folderIds || []).filter(Boolean);
+    const quizIds = (body.quizIds || []).filter(Boolean);
+    if (path.endsWith('/bulk-trash') || path.endsWith('/bulk-restore')) {
+      const deletedAt = path.endsWith('/bulk-trash') ? iso() : null;
+      if (folderIds.length) {
+        const { error } = await supabase.from('folders').update({ deleted_at: deletedAt }).in('id', folderIds).eq('owner_id', ownerId);
+        if (error) throw error;
+      }
+      if (quizIds.length) {
+        const { error } = await supabase.from('quizzes').update({ deleted_at: deletedAt }).in('id', quizIds).eq('owner_id', ownerId);
+        if (error) throw error;
+      }
+      return { ok: true, count: folderIds.length + quizIds.length };
+    }
+    if (folderIds.length) {
+      await supabase.from('folders').update({ parent_id: null }).in('parent_id', folderIds).eq('owner_id', ownerId);
+      await supabase.from('quizzes').update({ folder_id: null }).in('folder_id', folderIds).eq('owner_id', ownerId);
+      const { error } = await supabase.from('folders').delete().in('id', folderIds).eq('owner_id', ownerId);
+      if (error) throw error;
+    }
+    if (quizIds.length) {
+      const { error } = await supabase.from('quizzes').delete().in('id', quizIds).eq('owner_id', ownerId);
+      if (error) throw error;
+    }
+    return { ok: true, permanent: true, count: folderIds.length + quizIds.length };
+  }
+
   const [cleanPath, rawQuery = ''] = path.split('?');
   const pathQuery = new URLSearchParams(rawQuery);
   const libraryMatch = cleanPath.match(/^\/api\/library\/(folders|quizzes)\/([^/]+)$/);
@@ -786,6 +849,39 @@ export async function workspaceRequest(method, path, rawBody = {}) {
     state.quizzes.push(quiz); write(state); return data({ quiz });
   }
 
+  if (method === 'POST' && path === '/api/library/folders/bulk') {
+    const folders = (body.items || []).map((item) => ({ id: uid('folder'), name: String(item.name || '').trim(), parentId: item.parentId || null, isSubject: Boolean(item.isSubject), deletedAt: null, createdAt: iso(), updatedAt: iso() })).filter((f) => f.name);
+    state.folders.push(...folders); write(state); return data({ folders });
+  }
+  if (method === 'POST' && path === '/api/library/quizzes/bulk') {
+    const quizzes = (body.items || []).map((item) => ({ id: uid('quiz'), title: item.title || 'Untitled Quiz', subject: item.subject || 'General', folderId: item.folderId || null, description: item.description || '', settings: item.settings || { passMark: 50, shuffleOptions: false }, draftQuestions: item.draftQuestions || [], deletedAt: null, createdAt: iso(), updatedAt: iso() }));
+    state.quizzes.push(...quizzes); write(state); return data({ quizzes });
+  }
+  if (method === 'POST' && path === '/api/library/bulk-trash') {
+    const fSet = new Set(body.folderIds || []);
+    const qSet = new Set(body.quizIds || []);
+    const now = iso();
+    state.folders = state.folders.filter((f) => { if (fSet.has(f.id)) { f.deletedAt = now; state.trashFolders.push(f); return false; } return true; });
+    state.quizzes = state.quizzes.filter((q) => { if (qSet.has(q.id)) { q.deletedAt = now; state.trashQuizzes.push(q); return false; } return true; });
+    write(state); return data({ ok: true, count: fSet.size + qSet.size });
+  }
+  if (method === 'POST' && path === '/api/library/bulk-restore') {
+    const fSet = new Set(body.folderIds || []);
+    const qSet = new Set(body.quizIds || []);
+    state.trashFolders = state.trashFolders.filter((f) => { if (fSet.has(f.id)) { f.deletedAt = null; state.folders.push(f); return false; } return true; });
+    state.trashQuizzes = state.trashQuizzes.filter((q) => { if (qSet.has(q.id)) { q.deletedAt = null; state.quizzes.push(q); return false; } return true; });
+    write(state); return data({ ok: true, count: fSet.size + qSet.size });
+  }
+  if (method === 'POST' && path === '/api/library/bulk-delete') {
+    const fSet = new Set(body.folderIds || []);
+    const qSet = new Set(body.quizIds || []);
+    state.folders = state.folders.filter((f) => !fSet.has(f.id));
+    state.trashFolders = state.trashFolders.filter((f) => !fSet.has(f.id));
+    state.quizzes = state.quizzes.filter((q) => !qSet.has(q.id));
+    state.trashQuizzes = state.trashQuizzes.filter((q) => !qSet.has(q.id));
+    write(state); return data({ ok: true, permanent: true, count: fSet.size + qSet.size });
+  }
+
   let match = path.match(/^\/api\/library\/quizzes\/([^/]+)$/);
   if (match && method === 'PATCH') {
     const quiz = state.quizzes.find((item) => item.id === match[1]);
@@ -903,6 +999,30 @@ export async function workspaceRequest(method, path, rawBody = {}) {
     state.rosterEntries = state.rosterEntries.map((item) => item.groupId === groupId ? { ...item, groupId: null } : item);
     write(state);
     return data({ ok: true });
+  }
+
+  if (method === 'POST' && path === '/api/groups/bulk') {
+    const items = (body.items || []).map((item) => ({
+      name: String(item.name || '').trim().slice(0, 80),
+      description: String(item.description || '').trim().slice(0, 300),
+      parentId: item.parentId || null,
+    })).filter((g) => g.name);
+    if (!items.length) return data({ groups: [] });
+    if (isSupabaseConfigured && supabase) {
+      const profileId = await getTeacherProfileId();
+      if (!profileId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
+      const rows = items.map((g) => ({
+        teacher_id: profileId,
+        name: g.name,
+        description: g.description,
+        ...(g.parentId ? { parent_id: g.parentId } : {}),
+      }));
+      const { data: created, error } = await supabase.from('groups').insert(rows).select('*');
+      if (error) throw error;
+      return data({ groups: (created || []).map((row) => ({ id: row.id, name: row.name, description: row.description ?? '', parentId: row.parent_id ?? null, createdAt: row.created_at })) });
+    }
+    const groups = items.map((g) => ({ id: uid('group'), name: g.name, description: g.description, parentId: g.parentId, createdAt: iso() }));
+    state.groups.push(...groups); write(state); return data({ groups });
   }
 
   if (method === 'POST' && path === '/api/groups') {
