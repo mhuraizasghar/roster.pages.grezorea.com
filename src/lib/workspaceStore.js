@@ -604,22 +604,34 @@ export async function workspaceRequest(method, path, body = {}) {
     }
   }
 
-  const libraryMatch = path.match(/^\/api\/library\/(folders|quizzes)\/([^/]+)$/);
+  const [cleanPath, rawQuery = ''] = path.split('?');
+  const pathQuery = new URLSearchParams(rawQuery);
+  const libraryMatch = cleanPath.match(/^\/api\/library\/(folders|quizzes)\/([^/]+)$/);
   if (libraryMatch && isSupabaseConfigured && supabase) {
     const ownerId = await getTeacherProfileId();
     if (!ownerId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
     const isQuiz = libraryMatch[1] === 'quizzes';
+    const itemId = libraryMatch[2];
     const table = isQuiz ? 'quizzes' : 'folders';
     const values = isQuiz
       ? { ...(body.title !== undefined ? { title: body.title } : {}), ...(body.subject !== undefined ? { subject: body.subject } : {}), ...(body.folderId !== undefined ? { folder_id: body.folderId } : {}), ...(body.description !== undefined ? { description: body.description } : {}), ...(body.settings !== undefined ? { settings: body.settings } : {}), ...(body.draftQuestions !== undefined ? { draft_questions: body.draftQuestions } : {}), ...(body.deletedAt !== undefined ? { deleted_at: body.deletedAt } : {}) }
       : { ...(body.name !== undefined ? { name: body.name } : {}), ...(body.parentId !== undefined ? { parent_id: body.parentId } : {}), ...(body.deletedAt !== undefined ? { deleted_at: body.deletedAt } : {}) };
     if (method === 'PATCH') {
-      const { data: row, error } = await supabase.from(table).update(values).eq('id', libraryMatch[2]).eq('owner_id', ownerId).select('*').single();
+      const { data: row, error } = await supabase.from(table).update(values).eq('id', itemId).eq('owner_id', ownerId).select('*').single();
       if (error) throw error;
       return isQuiz ? { quiz: { id: row.id, title: row.title, subject: row.subject, folderId: row.folder_id, description: row.description || '', settings: row.settings || {}, draftQuestions: row.draft_questions || [], deletedAt: row.deleted_at, updatedAt: row.updated_at } } : { folder: { id: row.id, name: row.name, parentId: row.parent_id, isSubject: row.is_subject, deletedAt: row.deleted_at, updatedAt: row.updated_at } };
     }
     if (method === 'DELETE') {
-      const { error } = await supabase.from(table).update({ deleted_at: iso() }).eq('id', libraryMatch[2]).eq('owner_id', ownerId);
+      if (pathQuery.get('permanent') === 'true') {
+        if (!isQuiz) {
+          await supabase.from('folders').update({ parent_id: null }).eq('parent_id', itemId).eq('owner_id', ownerId);
+          await supabase.from('quizzes').update({ folder_id: null }).eq('folder_id', itemId).eq('owner_id', ownerId);
+        }
+        const { error } = await supabase.from(table).delete().eq('id', itemId).eq('owner_id', ownerId);
+        if (error) throw error;
+        return { ok: true, permanent: true };
+      }
+      const { error } = await supabase.from(table).update({ deleted_at: iso() }).eq('id', itemId).eq('owner_id', ownerId);
       if (error) throw error;
       return { ok: true };
     }
@@ -794,15 +806,27 @@ export async function workspaceRequest(method, path, body = {}) {
     state.quizzes.push(copy); write(state); return data({ quiz: copy });
   }
 
-  match = path.match(/^\/api\/library\/quizzes\/([^/]+)$/);
+  match = cleanPath.match(/^\/api\/library\/quizzes\/([^/]+)$/);
   if (match && method === 'DELETE') {
+    if (pathQuery.get('permanent') === 'true') {
+      state.quizzes = state.quizzes.filter((item) => item.id !== match[1]);
+      state.trashQuizzes = state.trashQuizzes.filter((item) => item.id !== match[1]);
+      write(state);
+      return data({ ok: true, permanent: true });
+    }
     const index = state.quizzes.findIndex((item) => item.id === match[1]);
     if (index >= 0) { const [quiz] = state.quizzes.splice(index, 1); quiz.deletedAt = iso(); state.trashQuizzes.push(quiz); write(state); }
     return data({ ok: true });
   }
 
-  match = path.match(/^\/api\/library\/folders\/([^/]+)$/);
+  match = cleanPath.match(/^\/api\/library\/folders\/([^/]+)$/);
   if (match && method === 'DELETE') {
+    if (pathQuery.get('permanent') === 'true') {
+      state.folders = state.folders.filter((item) => item.id !== match[1]);
+      state.trashFolders = state.trashFolders.filter((item) => item.id !== match[1]);
+      write(state);
+      return data({ ok: true, permanent: true });
+    }
     const index = state.folders.findIndex((item) => item.id === match[1]);
     if (index >= 0) { const [folder] = state.folders.splice(index, 1); folder.deletedAt = iso(); state.trashFolders.push(folder); write(state); }
     return data({ ok: true });

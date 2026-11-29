@@ -240,8 +240,8 @@ export default function LibraryPanel({
   const visibleFolders = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = q
-      ? folders.filter((f) => f.name.toLowerCase().includes(q))
-      : folders.filter((f) => (f.parentId || null) === currentFolderId);
+      ? folders.filter((f) => f && String(f.name || '').toLowerCase().includes(q))
+      : folders.filter((f) => f && (f.parentId || null) === currentFolderId);
 
     const orderKey = `folders:${currentFolderId || 'root'}`;
     const savedIds = customOrder[orderKey] || [];
@@ -255,7 +255,7 @@ export default function LibraryPanel({
       }
       return sortBy === 'updated'
         ? new Date(b.updatedAt) - new Date(a.updatedAt)
-        : a.name.localeCompare(b.name);
+        : String(a?.name || '').localeCompare(String(b?.name || ''));
     });
   }, [folders, currentFolderId, search, sortBy, customOrder]);
 
@@ -341,10 +341,11 @@ export default function LibraryPanel({
   };
 
   const handleSoftDeleteFolder = async (folder) => {
+    if (!folder) return;
     try {
       await api.del(`/api/library/folders/${folder.id}`);
       if (currentFolderId === folder.id) setCurrentFolderId(folder.parentId || null);
-      showToast(`Moved folder "${folder.name}" to Trash.`, 'info');
+      showToast(`Moved folder "${folder.name || 'Folder'}" to Trash.`, 'info');
       onRefresh();
     } catch (err) {
       showToast(err.message, 'error');
@@ -398,6 +399,36 @@ export default function LibraryPanel({
       onRefresh();
     } catch (err) {
       showToast(err.message, 'error');
+    }
+  };
+
+  const handleRestoreAll = async () => {
+    if (bulkBusy || trashCount === 0) return;
+    setBulkBusy(true);
+    try {
+      for (const f of trashFolders) await api.post(`/api/library/folders/${f.id}/restore`, {});
+      for (const q of trashQuizzes) await api.post(`/api/library/quizzes/${q.id}/restore`, {});
+      await onRefresh();
+      showToast(`Restored ${trashCount} item${trashCount === 1 ? '' : 's'} from Trash.`);
+    } catch (err) {
+      showToast(err.message || 'Could not restore all items.', 'error');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleEmptyTrash = async () => {
+    if (bulkBusy || trashCount === 0) return;
+    setBulkBusy(true);
+    try {
+      for (const q of trashQuizzes) await api.del(`/api/library/quizzes/${q.id}?permanent=true`);
+      for (const f of trashFolders) await api.del(`/api/library/folders/${f.id}?permanent=true`);
+      await onRefresh();
+      showToast('Trash emptied permanently.', 'info');
+    } catch (err) {
+      showToast(err.message || 'Could not empty Trash.', 'error');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -528,9 +559,33 @@ export default function LibraryPanel({
       {/* Compact single-row library controls (body bg, bottom-border search, no radius) */}
       <div className="py-1" style={{ backgroundColor: 'var(--eval-bg)' }}>
         {showTrash ? (
-          <div className="flex items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: 'var(--eval-border)' }}>
-            <h2 className="text-sm font-semibold">Trash</h2>
-            <span className="text-xs" style={{ color: 'var(--eval-muted)' }}>{trashCount} items</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b" style={{ borderColor: 'var(--eval-border)' }}>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold">Trash</h2>
+              <span className="text-xs" style={{ color: 'var(--eval-muted)' }}>({trashCount} items)</span>
+            </div>
+            {trashCount > 0 && (
+              <div className="flex items-center gap-3 text-xs">
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={handleRestoreAll}
+                  className="bg-transparent border-0 border-b border-transparent hover:border-[var(--eval-accent)] pb-0.5 cursor-pointer"
+                  style={{ color: 'var(--eval-ink)' }}
+                >
+                  Restore all
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={handleEmptyTrash}
+                  className="bg-transparent border-0 border-b border-transparent hover:border-[var(--status-fail)] pb-0.5 cursor-pointer font-medium"
+                  style={{ color: 'var(--status-fail)' }}
+                >
+                  {bulkBusy ? 'Deleting…' : 'Empty Trash'}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">

@@ -21,6 +21,7 @@ import {
   gradeTaskSubmission,
   unenrollStudentFromSubject,
 } from '../../lib/classroomService';
+import { compressFileLossless, formatBytes } from '../../lib/fileCompression';
 import { useToast } from '../Toast';
 
 export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [] }) {
@@ -34,7 +35,27 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
   const [matDesc, setMatDesc] = useState('');
   const [matUrl, setMatUrl] = useState('');
   const [matFileName, setMatFileName] = useState('');
+  const [matCompressionNote, setMatCompressionNote] = useState('');
   const [savingMat, setSavingMat] = useState(false);
+
+  const handleMaterialFilePick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const res = await compressFileLossless(file);
+      setMatUrl(res.dataUrl);
+      setMatFileName(res.fileName);
+      if (!matTitle.trim()) setMatTitle(res.fileName);
+      setMatCompressionNote(
+        res.compressed
+          ? `${res.fileName}: compressed ${formatBytes(res.originalSize)} → ${formatBytes(res.compressedSize)} (${res.savedPercent}% saved, lossless)`
+          : `${res.fileName}: ${formatBytes(res.originalSize)} ready`,
+      );
+    } catch (err) {
+      showToast(err.message || 'Could not process file.', 'error');
+    }
+  };
 
   // Task form
   const [taskTitle, setTaskTitle] = useState('');
@@ -336,7 +357,18 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
             placeholder="Short description or topic notes (optional)"
             className="eval-input h-8 text-xs rounded sm:col-span-2"
           />
-          <div className="sm:col-span-2 flex justify-end">
+          <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="eval-btn-secondary h-8 px-3 text-xs rounded cursor-pointer">
+                <Paperclip className="h-3.5 w-3.5" /> Attach File (Auto-Compress)
+                <input type="file" className="sr-only" onChange={handleMaterialFilePick} />
+              </label>
+              {matCompressionNote && (
+                <span className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                  {matCompressionNote}
+                </span>
+              )}
+            </div>
             <button type="submit" disabled={savingMat || !selectedFolderId} className="eval-btn-primary h-8 px-3 text-xs rounded">
               <Plus className="h-3.5 w-3.5" /> {savingMat ? 'Adding…' : 'Post Material'}
             </button>

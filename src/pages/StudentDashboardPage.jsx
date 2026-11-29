@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { fetchStudentClassroomData, submitStudentTask } from '../lib/classroomService';
+import { compressFileLossless, formatBytes } from '../lib/fileCompression';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 
@@ -132,13 +133,35 @@ export default function StudentDashboardPage() {
     }
     setSubmittingTaskId(task.id);
     try {
-      await submitStudentTask({ taskId: task.id, submissionText: textVal, submissionUrl: urlVal });
+      await submitStudentTask({ taskId: task.id, submissionText: textVal, submissionUrl: urlVal, fileName: draft.fileName || existing?.file_name || '' });
       showToast(`Submitted "${task.title}".`);
       await loadDashboard();
     } catch (err) {
       showToast(err.message || 'Could not submit task.', 'error');
     } finally {
       setSubmittingTaskId(null);
+    }
+  };
+
+  const handleTaskFilePick = async (e, taskId) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const res = await compressFileLossless(file);
+      setTaskDrafts((p) => ({
+        ...p,
+        [taskId]: {
+          ...p[taskId],
+          url: res.dataUrl,
+          fileName: res.fileName,
+          note: res.compressed
+            ? `${res.fileName} (${formatBytes(res.originalSize)} → ${formatBytes(res.compressedSize)}, ${res.savedPercent}% saved)`
+            : `${res.fileName} (${formatBytes(res.originalSize)})`,
+        },
+      }));
+    } catch (err) {
+      showToast(err.message || 'Could not compress file.', 'error');
     }
   };
 
@@ -430,16 +453,23 @@ export default function StudentDashboardPage() {
                                         />
                                         <div className="flex flex-col sm:flex-row gap-2">
                                           <input
-                                            type="url"
-                                            placeholder="File / Drive / GitHub link (optional)"
+                                            type="text"
+                                            placeholder="File / Drive / GitHub link (or attach compressed file)"
                                             value={draft.url !== undefined ? draft.url : (sub?.submission_url || '')}
                                             onChange={(e) => setTaskDrafts((p) => ({ ...p, [task.id]: { ...p[task.id], url: e.target.value } }))}
                                             className="eval-input h-8 flex-1 text-xs"
                                           />
+                                          <label className="eval-btn-secondary h-8 px-2.5 text-xs cursor-pointer shrink-0">
+                                            <Paperclip className="h-3 w-3" /> File
+                                            <input type="file" className="sr-only" onChange={(e) => handleTaskFilePick(e, task.id)} />
+                                          </label>
                                           <button type="submit" disabled={submittingTaskId === task.id} className="eval-btn-primary h-8 px-3 text-xs shrink-0">
                                             <Send className="h-3 w-3" /> {sub ? 'Update Submission' : 'Submit Task'}
                                           </button>
                                         </div>
+                                        {draft.note && (
+                                          <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{draft.note}</div>
+                                        )}
                                       </form>
                                     );
                                   })}
