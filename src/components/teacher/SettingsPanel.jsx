@@ -3,6 +3,7 @@ import {
   ArrowRightLeft,
   CheckCircle2,
   MailCheck,
+  RotateCw,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -191,6 +192,55 @@ export default function SettingsPanel({
       showToast('Collaborator removed.');
     } catch (err) {
       showToast(err.message || 'Could not remove collaborator.', 'error');
+    }
+  };
+
+  const handleResendCollaboratorInvite = async (collab) => {
+    try {
+      await sendMailerTemplate({
+        to: collab.collaborator_email,
+        template: 'workspace-collaborator-added',
+        data: {
+          ownerName: teacherProfile.displayName || user?.displayName || 'Instructor',
+          ownerEmail: user?.email || '',
+          role: collab.role || 'editor',
+        },
+      });
+      showToast(`Invitation resent to ${collab.collaborator_email}.`);
+    } catch (err) {
+      showToast(err.message || 'Could not resend invitation.', 'error');
+    }
+  };
+
+  const handleResendTransferOtps = async (transfer) => {
+    setBusyTransferId(transfer.id);
+    try {
+      await Promise.all([
+        sendMailerTemplate({
+          to: transfer.from_email,
+          template: 'workspace-transfer-sender-otp',
+          data: {
+            code: transfer.sender_otp,
+            toEmail: transfer.to_email,
+            fromName: transfer.from_name || teacherProfile.displayName || user?.displayName || 'Instructor',
+          },
+        }),
+        sendMailerTemplate({
+          to: transfer.to_email,
+          template: 'workspace-transfer-recipient-invite',
+          data: {
+            code: transfer.recipient_otp,
+            fromName: transfer.from_name || teacherProfile.displayName || user?.displayName || 'Instructor',
+            fromEmail: transfer.from_email,
+            transferId: transfer.id,
+          },
+        }),
+      ]);
+      showToast('Cross-OTP transfer emails resent to both teachers.');
+    } catch (err) {
+      showToast(err.message || 'Could not resend transfer emails.', 'error');
+    } finally {
+      setBusyTransferId(null);
     }
   };
 
@@ -550,14 +600,25 @@ export default function SettingsPanel({
                         {c.role} · {c.status}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveCollaborator(c.id)}
-                      className="eval-btn-ghost h-7 px-2 text-xs"
-                      aria-label={`Remove ${c.collaborator_email}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleResendCollaboratorInvite(c)}
+                        className="eval-btn-ghost h-7 px-2 text-[11px]"
+                        title="Resend invitation email"
+                      >
+                        <RotateCw className="h-3 w-3" />
+                        Resend
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCollaborator(c.id)}
+                        className="eval-btn-ghost h-7 px-2 text-xs"
+                        aria-label={`Remove ${c.collaborator_email}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -690,6 +751,15 @@ export default function SettingsPanel({
                             </button>
                           </>
                         )}
+                        <button
+                          type="button"
+                          disabled={busyTransferId === t.id}
+                          onClick={() => handleResendTransferOtps(t)}
+                          className="eval-btn-secondary h-8 px-3 text-xs rounded"
+                        >
+                          <RotateCw className="h-3.5 w-3.5" />
+                          Resend Cross-OTPs
+                        </button>
                         <button
                           type="button"
                           disabled={busyTransferId === t.id}

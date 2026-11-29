@@ -1,0 +1,535 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  CheckCircle2,
+  ClipboardList,
+  ExternalLink,
+  FilePlus2,
+  Paperclip,
+  Plus,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import {
+  addSubjectMaterial,
+  createClassroomTask,
+  deleteClassroomTask,
+  deleteSubjectMaterial,
+  enrollStudentsInSubject,
+  fetchTeacherClassroomData,
+  gradeTaskSubmission,
+  unenrollStudentFromSubject,
+} from '../../lib/classroomService';
+import { useToast } from '../Toast';
+
+export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [] }) {
+  const { showToast } = useToast();
+  const [classroom, setClassroom] = useState({ ready: true, enrollments: [], materials: [], tasks: [], submissions: [] });
+  const [loading, setLoading] = useState(true);
+  const [selectedFolderId, setSelectedFolderId] = useState('');
+
+  // Material form
+  const [matTitle, setMatTitle] = useState('');
+  const [matDesc, setMatDesc] = useState('');
+  const [matUrl, setMatUrl] = useState('');
+  const [matFileName, setMatFileName] = useState('');
+  const [savingMat, setSavingMat] = useState(false);
+
+  // Task form
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskInstructions, setTaskInstructions] = useState('');
+  const [taskDueAt, setTaskDueAt] = useState('');
+  const [taskPoints, setTaskPoints] = useState(100);
+  const [taskAttachmentUrl, setTaskAttachmentUrl] = useState('');
+  const [savingTask, setSavingTask] = useState(false);
+
+  // Enrollment
+  const [enrollEmail, setEnrollEmail] = useState('');
+  const [enrolling, setEnrolling] = useState(false);
+
+  // Grading state keyed by submission id
+  const [gradeInputs, setGradeInputs] = useState({});
+  const [feedbackInputs, setFeedbackInputs] = useState({});
+  const [gradingId, setGradingId] = useState(null);
+
+  const subjectFolders = useMemo(() => {
+    const subjects = folders.filter((f) => f.isSubject || !f.parentId);
+    return subjects.length ? subjects : folders;
+  }, [folders]);
+
+  useEffect(() => {
+    if (!selectedFolderId && subjectFolders.length > 0) {
+      setSelectedFolderId(subjectFolders[0].id);
+    }
+  }, [subjectFolders, selectedFolderId]);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetchTeacherClassroomData();
+      setClassroom(res);
+    } catch (err) {
+      showToast(err.message || 'Could not load classroom data.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const folderEnrollments = useMemo(
+    () => classroom.enrollments.filter((e) => e.folder_id === selectedFolderId),
+    [classroom.enrollments, selectedFolderId],
+  );
+  const folderMaterials = useMemo(
+    () => classroom.materials.filter((m) => m.folder_id === selectedFolderId),
+    [classroom.materials, selectedFolderId],
+  );
+  const folderTasks = useMemo(
+    () => classroom.tasks.filter((t) => !selectedFolderId || t.folder_id === selectedFolderId || !t.folder_id),
+    [classroom.tasks, selectedFolderId],
+  );
+
+  const handleEnrollOne = async (e) => {
+    e.preventDefault();
+    if (!selectedFolderId || !enrollEmail.trim()) return;
+    setEnrolling(true);
+    try {
+      await enrollStudentsInSubject({ folderId: selectedFolderId, studentEmails: [enrollEmail] });
+      setEnrollEmail('');
+      showToast('Student enrolled in subject.');
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Could not enroll student.', 'error');
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
+  const handleEnrollAllRoster = async () => {
+    if (!selectedFolderId || !rosterEntries.length) return;
+    setEnrolling(true);
+    try {
+      await enrollStudentsInSubject({
+        folderId: selectedFolderId,
+        studentEmails: rosterEntries.map((r) => r.studentEmail || r.email),
+      });
+      showToast(`Enrolled ${rosterEntries.length} roster student(s) in this subject.`);
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Could not enroll roster.', 'error');
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
+  const handleAddMaterial = async (e) => {
+    e.preventDefault();
+    if (!selectedFolderId || !matTitle.trim()) return;
+    setSavingMat(true);
+    try {
+      await addSubjectMaterial({
+        folderId: selectedFolderId,
+        title: matTitle,
+        description: matDesc,
+        resourceUrl: matUrl,
+        fileName: matFileName,
+      });
+      setMatTitle('');
+      setMatDesc('');
+      setMatUrl('');
+      setMatFileName('');
+      showToast('Course material added.');
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Could not add material.', 'error');
+    } finally {
+      setSavingMat(false);
+    }
+  };
+
+  const handleCreateTask = async (e) => {
+    e.preventDefault();
+    if (!taskTitle.trim()) return;
+    setSavingTask(true);
+    try {
+      await createClassroomTask({
+        folderId: selectedFolderId || null,
+        title: taskTitle,
+        instructions: taskInstructions,
+        attachmentUrl: taskAttachmentUrl,
+        dueAt: taskDueAt ? new Date(taskDueAt).toISOString() : null,
+        maxPoints: taskPoints,
+        targetType: selectedFolderId ? 'subject' : 'all_roster',
+      });
+      setTaskTitle('');
+      setTaskInstructions('');
+      setTaskDueAt('');
+      setTaskAttachmentUrl('');
+      showToast('Task assignment published.');
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Could not create task.', 'error');
+    } finally {
+      setSavingTask(false);
+    }
+  };
+
+  const handleGrade = async (sub) => {
+    setGradingId(sub.id);
+    try {
+      const gradeVal = gradeInputs[sub.id] !== undefined ? gradeInputs[sub.id] : sub.grade;
+      const fbVal = feedbackInputs[sub.id] !== undefined ? feedbackInputs[sub.id] : sub.feedback;
+      await gradeTaskSubmission({ submissionId: sub.id, grade: gradeVal, feedback: fbVal });
+      showToast(`Graded ${sub.student_name || sub.student_email}.`);
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Could not save grade.', 'error');
+    } finally {
+      setGradingId(null);
+    }
+  };
+
+  if (!loading && !classroom.ready) {
+    return (
+      <div className="eval-card p-5 text-xs space-y-2">
+        <div className="font-semibold" style={{ color: 'var(--status-warn)' }}>
+          Subject Classroom tables not initialized yet
+        </div>
+        <p style={{ color: 'var(--eval-muted)' }}>
+          Run <code>supabase/migrations/012_classroom_subjects_and_tasks.sql</code> in your Supabase SQL Editor to enable Subject Enrollments, Course Materials, and Task Submissions.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Subject Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b" style={{ borderColor: 'var(--eval-border)' }}>
+        <div className="flex items-center gap-2 text-xs">
+          <BookOpen className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
+          <span className="font-semibold">Subject Classroom:</span>
+          <select
+            value={selectedFolderId}
+            onChange={(e) => setSelectedFolderId(e.target.value)}
+            className="h-8 px-2 text-xs bg-transparent border-0 border-b rounded-none focus:outline-none"
+            style={{ borderColor: 'var(--eval-border-strong)' }}
+          >
+            {subjectFolders.length === 0 ? (
+              <option value="">No subject folders yet</option>
+            ) : (
+              subjectFolders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+        <div className="flex items-center gap-3 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+          <span>{folderEnrollments.length} enrolled</span>
+          <span>·</span>
+          <span>{folderMaterials.length} materials</span>
+          <span>·</span>
+          <span>{folderTasks.length} tasks</span>
+        </div>
+      </div>
+
+      {/* 1. Subject Enrollment */}
+      <section className="eval-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold flex items-center gap-1.5">
+            <Users className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
+            Enrolled Students
+          </h3>
+          {rosterEntries.length > 0 && selectedFolderId && (
+            <button
+              type="button"
+              disabled={enrolling}
+              onClick={handleEnrollAllRoster}
+              className="eval-btn-secondary h-7 px-2.5 text-[11px] rounded"
+            >
+              Enroll All Roster ({rosterEntries.length})
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={handleEnrollOne} className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="email"
+            list="roster-student-emails"
+            value={enrollEmail}
+            onChange={(e) => setEnrollEmail(e.target.value)}
+            placeholder="Student email from roster…"
+            className="eval-input h-8 flex-1 text-xs rounded"
+            required
+          />
+          <datalist id="roster-student-emails">
+            {rosterEntries.map((r) => (
+              <option key={r.id} value={r.studentEmail || r.email}>
+                {r.displayName || r.studentEmail || r.email}
+              </option>
+            ))}
+          </datalist>
+          <button type="submit" disabled={enrolling || !selectedFolderId} className="eval-btn-primary h-8 px-3 text-xs rounded shrink-0">
+            <UserPlus className="h-3.5 w-3.5" /> Enroll Student
+          </button>
+        </form>
+
+        {folderEnrollments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {folderEnrollments.map((enr) => (
+              <span
+                key={enr.id}
+                className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] border rounded"
+                style={{ borderColor: 'var(--eval-border)' }}
+              >
+                {enr.student_email}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await unenrollStudentFromSubject(enr.id);
+                    loadData();
+                  }}
+                  aria-label={`Remove ${enr.student_email}`}
+                  className="hover:opacity-70"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 2. Course Materials / Files */}
+      <section className="eval-card p-4 space-y-3">
+        <h3 className="text-sm font-semibold flex items-center gap-1.5">
+          <FilePlus2 className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
+          Course Materials &amp; Files
+        </h3>
+
+        <form onSubmit={handleAddMaterial} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <input
+            type="text"
+            value={matTitle}
+            onChange={(e) => setMatTitle(e.target.value)}
+            placeholder="Material title (e.g. Week 1 Slides / Notes)"
+            className="eval-input h-8 text-xs rounded"
+            required
+          />
+          <input
+            type="url"
+            value={matUrl}
+            onChange={(e) => setMatUrl(e.target.value)}
+            placeholder="Resource / Drive / PDF link (optional)"
+            className="eval-input h-8 text-xs rounded"
+          />
+          <input
+            type="text"
+            value={matDesc}
+            onChange={(e) => setMatDesc(e.target.value)}
+            placeholder="Short description or topic notes (optional)"
+            className="eval-input h-8 text-xs rounded sm:col-span-2"
+          />
+          <div className="sm:col-span-2 flex justify-end">
+            <button type="submit" disabled={savingMat || !selectedFolderId} className="eval-btn-primary h-8 px-3 text-xs rounded">
+              <Plus className="h-3.5 w-3.5" /> {savingMat ? 'Adding…' : 'Post Material'}
+            </button>
+          </div>
+        </form>
+
+        {folderMaterials.length > 0 && (
+          <div className="divide-y border rounded" style={{ borderColor: 'var(--eval-border)' }}>
+            {folderMaterials.map((m) => (
+              <div key={m.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-medium truncate">{m.title}</div>
+                  {m.description && (
+                    <div className="text-[11px] truncate" style={{ color: 'var(--eval-muted)' }}>
+                      {m.description}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {m.resource_url && (
+                    <a
+                      href={m.resource_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] underline"
+                      style={{ color: 'var(--eval-accent)' }}
+                    >
+                      Open <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteSubjectMaterial(m.id);
+                      loadData();
+                    }}
+                    className="eval-btn-ghost h-7 px-1.5"
+                    aria-label="Delete material"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 3. Task Assignments & Student Submissions */}
+      <section className="eval-card p-4 space-y-4">
+        <h3 className="text-sm font-semibold flex items-center gap-1.5">
+          <ClipboardList className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
+          Task Assignments &amp; Submissions
+        </h3>
+
+        <form onSubmit={handleCreateTask} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <input
+            type="text"
+            value={taskTitle}
+            onChange={(e) => setTaskTitle(e.target.value)}
+            placeholder="Task title (e.g. Lab 2 Report Submission)"
+            className="eval-input h-8 text-xs rounded sm:col-span-2"
+            required
+          />
+          <input
+            type="number"
+            min={1}
+            value={taskPoints}
+            onChange={(e) => setTaskPoints(e.target.value)}
+            placeholder="Max points"
+            className="eval-input h-8 text-xs rounded"
+          />
+          <textarea
+            rows={2}
+            value={taskInstructions}
+            onChange={(e) => setTaskInstructions(e.target.value)}
+            placeholder="Instructions for students…"
+            className="eval-input text-xs rounded sm:col-span-3"
+          />
+          <input
+            type="url"
+            value={taskAttachmentUrl}
+            onChange={(e) => setTaskAttachmentUrl(e.target.value)}
+            placeholder="Reference attachment URL (optional)"
+            className="eval-input h-8 text-xs rounded sm:col-span-2"
+          />
+          <input
+            type="datetime-local"
+            value={taskDueAt}
+            onChange={(e) => setTaskDueAt(e.target.value)}
+            className="eval-input h-8 text-xs rounded"
+          />
+          <div className="sm:col-span-3 flex justify-end">
+            <button type="submit" disabled={savingTask} className="eval-btn-primary h-8 px-3 text-xs rounded">
+              <Plus className="h-3.5 w-3.5" /> {savingTask ? 'Publishing…' : 'Publish Task'}
+            </button>
+          </div>
+        </form>
+
+        {folderTasks.length > 0 && (
+          <div className="space-y-3">
+            {folderTasks.map((task) => {
+              const subs = classroom.submissions.filter((s) => s.task_id === task.id);
+              return (
+                <div key={task.id} className="border rounded p-3 space-y-2.5 text-xs" style={{ borderColor: 'var(--eval-border)' }}>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="font-semibold">{task.title}</div>
+                      {task.instructions && (
+                        <p className="text-[11px] mt-0.5" style={{ color: 'var(--eval-muted)' }}>
+                          {task.instructions}
+                        </p>
+                      )}
+                      <div className="text-[11px] mt-1" style={{ color: 'var(--eval-muted)' }}>
+                        Max {task.max_points} pts
+                        {task.due_at ? ` · Due ${new Date(task.due_at).toLocaleString()}` : ''}
+                        {` · ${subs.length} submission${subs.length === 1 ? '' : 's'}`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteClassroomTask(task.id);
+                        loadData();
+                      }}
+                      className="eval-btn-ghost h-7 px-2 text-xs"
+                      aria-label="Delete task"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {subs.length > 0 && (
+                    <div className="divide-y border-t pt-2 space-y-2" style={{ borderColor: 'var(--eval-border)' }}>
+                      {subs.map((sub) => (
+                        <div key={sub.id} className="pt-2 space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium">
+                              {sub.student_name || sub.student_email}{' '}
+                              <span style={{ color: 'var(--eval-muted)' }}>({sub.student_email})</span>
+                            </span>
+                            <span className="eval-badge eval-badge-neutral text-[10px] capitalize">
+                              {sub.status}{sub.grade !== null && sub.grade !== undefined ? ` · ${sub.grade}/${task.max_points}` : ''}
+                            </span>
+                          </div>
+                          {sub.submission_text && <p className="text-[11px]">{sub.submission_text}</p>}
+                          {sub.submission_url && (
+                            <a
+                              href={sub.submission_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] underline"
+                              style={{ color: 'var(--eval-accent)' }}
+                            >
+                              <Paperclip className="h-3 w-3" /> {sub.file_name || 'View submitted link/file'}
+                            </a>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <input
+                              type="number"
+                              min={0}
+                              max={task.max_points}
+                              placeholder="Score"
+                              value={gradeInputs[sub.id] !== undefined ? gradeInputs[sub.id] : (sub.grade ?? '')}
+                              onChange={(e) => setGradeInputs((prev) => ({ ...prev, [sub.id]: e.target.value }))}
+                              className="eval-input h-7 w-20 text-xs rounded"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Feedback (optional)"
+                              value={feedbackInputs[sub.id] !== undefined ? feedbackInputs[sub.id] : (sub.feedback ?? '')}
+                              onChange={(e) => setFeedbackInputs((prev) => ({ ...prev, [sub.id]: e.target.value }))}
+                              className="eval-input h-7 flex-1 min-w-[160px] text-xs rounded"
+                            />
+                            <button
+                              type="button"
+                              disabled={gradingId === sub.id}
+                              onClick={() => handleGrade(sub)}
+                              className="eval-btn-primary h-7 px-2.5 text-[11px] rounded"
+                            >
+                              <CheckCircle2 className="h-3 w-3" /> Save Grade
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -22,6 +22,7 @@ import QuizEditorPanel from '../components/teacher/QuizEditorPanel';
 import RosterPanel from '../components/teacher/RosterPanel';
 import GroupManagementPanel from '../components/teacher/GroupManagementPanel';
 import AssignmentPanel, { AssignQuizModal } from '../components/teacher/AssignmentPanel';
+import ClassroomSubjectsPanel from '../components/teacher/ClassroomSubjectsPanel';
 import RoomsPanel from '../components/teacher/RoomsPanel';
 import ReportsPanel from '../components/teacher/ReportsPanel';
 import SettingsPanel from '../components/teacher/SettingsPanel';
@@ -103,6 +104,7 @@ export default function TeacherWorkspacePage() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [teacherProfile, setTeacherProfile] = useState(() => readStoredTeacherProfile(user));
   const [savingProfile, setSavingProfile] = useState(false);
+  const [assignmentMode, setAssignmentMode] = useState('quizzes');
 
   const [library, setLibrary] = useState({
     folders: [],
@@ -502,10 +504,42 @@ export default function TeacherWorkspacePage() {
               )}
 
               {activeTab === 'assignments' && (
-                <AssignmentPanel
-                  assignments={assignments}
-                  onRefresh={loadAssignments}
-                />
+                <div className="space-y-4">
+                  <div className="flex items-center gap-4 border-b text-xs" style={{ borderColor: 'var(--eval-border)' }}>
+                    <button
+                      type="button"
+                      onClick={() => setAssignmentMode('quizzes')}
+                      className={`pb-2 border-b-2 transition-colors ${
+                        assignmentMode === 'quizzes' ? 'font-semibold border-[var(--eval-accent)]' : 'border-transparent'
+                      }`}
+                      style={{ color: assignmentMode === 'quizzes' ? 'var(--eval-ink)' : 'var(--eval-muted)' }}
+                    >
+                      Quiz Assignments ({assignments.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssignmentMode('classroom')}
+                      className={`pb-2 border-b-2 transition-colors ${
+                        assignmentMode === 'classroom' ? 'font-semibold border-[var(--eval-accent)]' : 'border-transparent'
+                      }`}
+                      style={{ color: assignmentMode === 'classroom' ? 'var(--eval-ink)' : 'var(--eval-muted)' }}
+                    >
+                      Subject Classrooms &amp; Tasks
+                    </button>
+                  </div>
+
+                  {assignmentMode === 'quizzes' ? (
+                    <AssignmentPanel
+                      assignments={assignments}
+                      onRefresh={loadAssignments}
+                    />
+                  ) : (
+                    <ClassroomSubjectsPanel
+                      folders={library.folders}
+                      rosterEntries={roster.entries}
+                    />
+                  )}
+                </div>
               )}
 
               {activeTab === 'rooms' && (

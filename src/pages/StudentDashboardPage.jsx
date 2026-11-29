@@ -3,21 +3,28 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Award,
+  BookOpen,
   CalendarClock,
   CheckCircle2,
+  ClipboardList,
   Clock,
+  ExternalLink,
   LayoutGrid,
   LogOut,
+  Paperclip,
   Play,
   Radio,
   RefreshCw,
+  Send,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { fetchStudentClassroomData, submitStudentTask } from '../lib/classroomService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 
 const NAV_SECTIONS = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'subjects', label: 'Subjects', icon: BookOpen },
   { id: 'rooms', label: 'Live Classrooms', icon: Radio },
   { id: 'assignments', label: 'Assignments', icon: CalendarClock },
   { id: 'results', label: 'Results & Grades', icon: Award },
@@ -29,6 +36,10 @@ export default function StudentDashboardPage() {
   const navigate = useNavigate();
 
   const [data, setData] = useState({ liveRooms: [], assignments: [], results: [] });
+  const [classroom, setClassroom] = useState({ ready: false, subjects: [], materials: [], tasks: [], submissions: [] });
+  const [selectedSubjectId, setSelectedSubjectId] = useState(null);
+  const [taskDrafts, setTaskDrafts] = useState({});
+  const [submittingTaskId, setSubmittingTaskId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState('overview');
   const [assignmentFilter, setAssignmentFilter] = useState('all');
@@ -36,18 +47,25 @@ export default function StudentDashboardPage() {
 
   const loadDashboard = useCallback(async () => {
     try {
-      const res = await api.get('/api/student/dashboard');
+      const [res, clsRes] = await Promise.all([
+        api.get('/api/student/dashboard'),
+        fetchStudentClassroomData().catch(() => ({ ready: false, subjects: [], materials: [], tasks: [], submissions: [] })),
+      ]);
       setData({
         liveRooms: res.liveRooms || [],
         assignments: res.assignments || [],
         results: res.results || [],
       });
+      setClassroom(clsRes);
+      if (clsRes.subjects?.length && !selectedSubjectId) {
+        setSelectedSubjectId(clsRes.subjects[0].folderId);
+      }
     } catch (err) {
       showToast(err.message || 'Could not refresh dashboard.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, selectedSubjectId]);
 
   useEffect(() => {
     loadDashboard();
@@ -102,6 +120,29 @@ export default function StudentDashboardPage() {
     .map((part) => part[0]?.toUpperCase() || '')
     .join('');
 
+  const handleTaskSubmit = async (e, task) => {
+    e.preventDefault();
+    const draft = taskDrafts[task.id] || {};
+    const existing = classroom.submissions.find((s) => s.task_id === task.id);
+    const textVal = draft.text !== undefined ? draft.text : (existing?.submission_text || '');
+    const urlVal = draft.url !== undefined ? draft.url : (existing?.submission_url || '');
+    if (!textVal.trim() && !urlVal.trim()) {
+      showToast('Enter a response or submission link before submitting.', 'warning');
+      return;
+    }
+    setSubmittingTaskId(task.id);
+    try {
+      await submitStudentTask({ taskId: task.id, submissionText: textVal, submissionUrl: urlVal });
+      showToast(`Submitted "${task.title}".`);
+      await loadDashboard();
+    } catch (err) {
+      showToast(err.message || 'Could not submit task.', 'error');
+    } finally {
+      setSubmittingTaskId(null);
+    }
+  };
+
+  const showSubjects = activeSection === 'overview' || activeSection === 'subjects';
   const showRooms = activeSection === 'overview' || activeSection === 'rooms';
   const showAssignments = activeSection === 'overview' || activeSection === 'assignments';
   const showResults = activeSection === 'overview' || activeSection === 'results';
@@ -267,6 +308,151 @@ export default function StudentDashboardPage() {
             </div>
           ) : (
             <>
+              {/* Enrolled Subjects & Coursework (GCR-style) */}
+              {showSubjects && classroom.ready && (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-semibold flex items-center gap-2">
+                      <BookOpen className="w-4 h-4" strokeWidth={1.75} style={{ color: 'var(--eval-accent)' }} />
+                      Enrolled Subjects ({classroom.subjects.length})
+                    </h2>
+                  </div>
+
+                  {classroom.subjects.length === 0 ? (
+                    <div className="eval-card p-6 text-xs" style={{ color: 'var(--eval-muted)' }}>
+                      You are not enrolled in any subject folders yet. Your instructor can enroll you from their workspace.
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap gap-2">
+                        {classroom.subjects.map((sub) => {
+                          const active = selectedSubjectId === sub.folderId;
+                          return (
+                            <button
+                              key={sub.enrollmentId}
+                              type="button"
+                              onClick={() => setSelectedSubjectId(sub.folderId)}
+                              className={`px-3 py-1.5 text-xs border transition-colors ${
+                                active ? 'bg-[var(--eval-surface-muted)] font-semibold' : 'hover:bg-[var(--eval-surface-muted)]'
+                              }`}
+                              style={{ borderColor: active ? 'var(--eval-accent)' : 'var(--eval-border)' }}
+                            >
+                              {sub.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {selectedSubjectId && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {/* Course Materials */}
+                          <div className="eval-card p-4 space-y-2.5">
+                            <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--eval-muted)' }}>
+                              Course Materials
+                            </h3>
+                            {classroom.materials.filter((m) => m.folder_id === selectedSubjectId).length === 0 ? (
+                              <p className="text-xs" style={{ color: 'var(--eval-muted)' }}>No materials posted in this subject yet.</p>
+                            ) : (
+                              <div className="divide-y" style={{ borderColor: 'var(--eval-border)' }}>
+                                {classroom.materials
+                                  .filter((m) => m.folder_id === selectedSubjectId)
+                                  .map((m) => (
+                                    <div key={m.id} className="py-2 flex items-start justify-between gap-2 text-xs">
+                                      <div>
+                                        <div className="font-medium">{m.title}</div>
+                                        {m.description && (
+                                          <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{m.description}</div>
+                                        )}
+                                      </div>
+                                      {m.resource_url && (
+                                        <a
+                                          href={m.resource_url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="inline-flex items-center gap-1 text-[11px] underline shrink-0"
+                                          style={{ color: 'var(--eval-accent)' }}
+                                        >
+                                          Open <ExternalLink className="h-3 w-3" />
+                                        </a>
+                                      )}
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Subject Tasks */}
+                          <div className="eval-card p-4 space-y-2.5">
+                            <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--eval-muted)' }}>
+                              Subject Tasks
+                            </h3>
+                            {classroom.tasks.filter((t) => t.folder_id === selectedSubjectId).length === 0 ? (
+                              <p className="text-xs" style={{ color: 'var(--eval-muted)' }}>No tasks assigned in this subject yet.</p>
+                            ) : (
+                              <div className="space-y-3">
+                                {classroom.tasks
+                                  .filter((t) => t.folder_id === selectedSubjectId)
+                                  .map((task) => {
+                                    const sub = classroom.submissions.find((s) => s.task_id === task.id);
+                                    const draft = taskDrafts[task.id] || {};
+                                    return (
+                                      <form
+                                        key={task.id}
+                                        onSubmit={(e) => handleTaskSubmit(e, task)}
+                                        className="border p-3 space-y-2 text-xs"
+                                        style={{ borderColor: 'var(--eval-border)' }}
+                                      >
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-semibold">{task.title}</span>
+                                          <span className="eval-badge eval-badge-neutral text-[10px] capitalize">
+                                            {sub ? (sub.status === 'graded' ? `Graded: ${sub.grade}/${task.max_points}` : 'Submitted') : `Due ${task.due_at ? new Date(task.due_at).toLocaleDateString() : 'Open'}`}
+                                          </span>
+                                        </div>
+                                        {task.instructions && (
+                                          <p className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{task.instructions}</p>
+                                        )}
+                                        {task.attachment_url && (
+                                          <a href={task.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] underline" style={{ color: 'var(--eval-accent)' }}>
+                                            <Paperclip className="h-3 w-3" /> Reference Resource
+                                          </a>
+                                        )}
+                                        {sub?.feedback && (
+                                          <div className="p-2 text-[11px]" style={{ backgroundColor: 'var(--eval-surface-muted)' }}>
+                                            <strong>Instructor Feedback:</strong> {sub.feedback}
+                                          </div>
+                                        )}
+                                        <textarea
+                                          rows={2}
+                                          placeholder="Write your answer / submission notes…"
+                                          value={draft.text !== undefined ? draft.text : (sub?.submission_text || '')}
+                                          onChange={(e) => setTaskDrafts((p) => ({ ...p, [task.id]: { ...p[task.id], text: e.target.value } }))}
+                                          className="eval-input w-full text-xs"
+                                        />
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                          <input
+                                            type="url"
+                                            placeholder="File / Drive / GitHub link (optional)"
+                                            value={draft.url !== undefined ? draft.url : (sub?.submission_url || '')}
+                                            onChange={(e) => setTaskDrafts((p) => ({ ...p, [task.id]: { ...p[task.id], url: e.target.value } }))}
+                                            className="eval-input h-8 flex-1 text-xs"
+                                          />
+                                          <button type="submit" disabled={submittingTaskId === task.id} className="eval-btn-primary h-8 px-3 text-xs shrink-0">
+                                            <Send className="h-3 w-3" /> {sub ? 'Update Submission' : 'Submit Task'}
+                                          </button>
+                                        </div>
+                                      </form>
+                                    );
+                                  })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
+
               {/* Live Classrooms Section */}
               {showRooms && (
                 <section className="space-y-3">
