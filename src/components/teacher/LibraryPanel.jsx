@@ -87,6 +87,8 @@ export default function LibraryPanel({
   const [quizImportProgress, setQuizImportProgress] = useState(null);
   const [creatingFolders, setCreatingFolders] = useState(false);
   const [folderProgress, setFolderProgress] = useState(null);
+  const [selectedKeys, setSelectedKeys] = useState(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState(() => new Set());
   const [folderPaths, setFolderPaths] = useState('');
   const { showToast } = useToast();
@@ -337,6 +339,35 @@ export default function LibraryPanel({
     }
   };
 
+  const toggleSelectKey = (key) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const handleBulkMoveToTrash = async () => {
+    if (!selectedKeys.size || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const items = [...selectedKeys];
+      for (const itemKey of items) {
+        const [kind, id] = itemKey.split(':');
+        await api.del(`/api/library/${kind === 'folder' ? 'folders' : 'quizzes'}/${id}`);
+        if (kind === 'folder' && currentFolderId === id) setCurrentFolderId(null);
+      }
+      setSelectedKeys(new Set());
+      await onRefresh();
+      showToast(`Moved ${items.length} item${items.length === 1 ? '' : 's'} to Trash.`, 'info');
+    } catch (err) {
+      showToast(err.message || 'Could not delete selected items.', 'error');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const handleRestore = async (kind, id) => {
     try {
       await api.post(`/api/library/${kind}/${id}/restore`, {});
@@ -515,7 +546,6 @@ export default function LibraryPanel({
                 {label:'Export folders (CSV)',icon:Download,onSelect:()=>exportFolders('csv')},
               ]}/>
             </div>
-            <div className="flex flex-wrap gap-3 text-[11px]" style={{color:'var(--eval-muted)'}}><span>Templates:</span><a className="underline" href="/templates/quiz-import-sample.json" download>JSON sample</a><a className="underline" href="/templates/quiz-import-sample.csv" download>CSV sample</a><a className="underline" href="/templates/quiz-import-format.md" download>Format guide</a></div>
           </>
         )}
       </div>
@@ -702,6 +732,46 @@ export default function LibraryPanel({
               <button type="button" onClick={() => { setFolderPaths(''); setShowNewFolder(true); }} className="eval-btn-secondary py-2 text-xs"><FolderPlus className="h-3.5 w-3.5"/>New subfolder</button>
             </div>
           )}
+          {/* Compressed Multi-Select Action Bar */}
+          {selectedKeys.size > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-md border text-xs" style={{ borderColor: 'var(--eval-border-strong)', backgroundColor: 'var(--eval-surface)' }}>
+              <span className="font-medium">
+                {selectedKeys.size} selected
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allKeys = [
+                      ...visibleFolders.map((f) => `folder:${f.id}`),
+                      ...visibleQuizzes.map((q) => `quiz:${q.id}`),
+                    ];
+                    setSelectedKeys(new Set(allKeys));
+                  }}
+                  className="eval-btn-ghost h-7 px-2 py-1 text-[11px]"
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={handleBulkMoveToTrash}
+                  className="eval-btn-primary h-7 px-2.5 py-1 text-[11px]"
+                >
+                  {bulkBusy ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                  {bulkBusy ? 'Moving…' : 'Move to Trash'}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => setSelectedKeys(new Set())}
+                  className="eval-btn-ghost h-7 px-2 py-1 text-[11px]"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
           <div className="eval-card overflow-hidden divide-y" style={{ borderColor: 'var(--eval-border)' }}>
             {visibleFolders.length === 0 && visibleQuizzes.length === 0 ? (
               <div className="p-10 text-center space-y-2">
@@ -759,6 +829,13 @@ export default function LibraryPanel({
                     }}
                   >
                     <DragGrip12 />
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${folder.name}`}
+                      checked={selectedKeys.has(`folder:${folder.id}`)}
+                      onChange={() => toggleSelectKey(`folder:${folder.id}`)}
+                      className="h-3.5 w-3.5 shrink-0 cursor-pointer"
+                    />
                     <button type="button" aria-label={`${expandedFolders.has(folder.id)?'Collapse':'Expand'} ${folder.name}`} onClick={() => setExpandedFolders(old=>{const next=new Set(old); next.has(folder.id)?next.delete(folder.id):next.add(folder.id); return next})} className="p-1"><ChevronRight className={`h-4 w-4 transition-transform ${expandedFolders.has(folder.id)?'rotate-90':''}`} style={{color:'var(--eval-muted)'}}/></button>
                     <button type="button" onClick={() => { setSearch(''); setCurrentFolderId(folder.id); }} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <Folder className="h-5 w-5 shrink-0" style={{ color: 'var(--eval-accent)' }} />
@@ -824,6 +901,13 @@ export default function LibraryPanel({
                     }}
                   >
                     <DragGrip12 />
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${quiz.title}`}
+                      checked={selectedKeys.has(`quiz:${quiz.id}`)}
+                      onChange={() => toggleSelectKey(`quiz:${quiz.id}`)}
+                      className="h-3.5 w-3.5 shrink-0 cursor-pointer"
+                    />
                     <FileText className="h-5 w-5 shrink-0" style={{ color: 'var(--eval-muted)' }} />
                     <button type="button" onClick={() => onEditQuiz(quiz)} className="min-w-0 flex-1 text-left">
                       <span className="block truncate text-sm font-medium">{quiz.title}</span>

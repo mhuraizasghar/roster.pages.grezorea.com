@@ -4,10 +4,14 @@ import {
   BarChart3,
   CalendarClock,
   FolderTree,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Radio,
   UserCog,
   Users,
   Trash2,
+  X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -83,6 +87,8 @@ export default function TeacherWorkspacePage() {
   }, [setSearchParams]);
 
   const [loading, setLoading] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [teacherProfile, setTeacherProfile] = useState(() => readStoredTeacherProfile(user));
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -222,80 +228,183 @@ export default function TeacherWorkspacePage() {
   }, [loadAll]);
 
   const activeRoomsCount = rooms.filter((r) => r.status !== 'ended').length;
+  const trashCount = library.trashFolders.length + library.trashQuizzes.length;
+  const activeRosterCount = roster.entries.filter((r) => r.status === 'active').length;
+  const displayTeacherName = teacherProfile.displayName || user?.displayName || 'Instructor';
+  const initials = displayTeacherName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('') || 'T';
 
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      {/* Workspace Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b" style={{ borderColor: 'var(--eval-border)' }}>
-        <div className="space-y-1">
-          <div className="text-xs font-semibold uppercase tracking-widest" style={{ color: 'var(--eval-accent)' }}>
-            Teacher Workspace
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
-            {teacherProfile.displayName || user?.displayName}
-          </h1>
-          <p className="text-xs" style={{ color: 'var(--eval-muted)' }}>
-            {teacherProfile.designation ? `${teacherProfile.designation} · ` : ''}
-            {(teacherProfile.institutionName || user?.institutionName) ? `${teacherProfile.institutionName || user?.institutionName} · ` : ''}
-            {library.quizzes.length} quiz(zes) · {roster.entries.length} rostered student(s) · {assignments.length} assignment(s)
-          </p>
-        </div>
-
-        {/* Summary KPIs */}
-        <div className="flex flex-wrap items-center gap-2">
+  const renderSidebarContent = (isCollapsed = false) => (
+    <div className="flex h-full flex-col justify-between overflow-y-auto">
+      <div className="space-y-4">
+        {/* Top Workspace / Teacher Name + Collapse Toggle */}
+        <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'} gap-2 px-2 pt-1`}>
+          {!isCollapsed && (
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-widest" style={{ color: 'var(--eval-accent)' }}>
+                Workspace
+              </div>
+              <div className="truncate text-sm font-semibold" title={displayTeacherName}>
+                {displayTeacherName}
+              </div>
+              <div className="truncate text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                {library.quizzes.length} quizzes · {roster.entries.length} students
+              </div>
+            </div>
+          )}
           <button
             type="button"
-            onClick={() => setShowProfileModal(true)}
-            className="eval-btn-secondary h-8 px-3 py-1 text-xs"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="hidden md:inline-flex eval-btn-ghost h-8 w-8 p-0 items-center justify-center rounded-md shrink-0"
           >
-            <UserCog className="w-3.5 h-3.5" />
-            Teacher Profile
+            {isCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
           </button>
-          <div className="px-3 py-1.5 rounded-lg border text-xs" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-surface)' }}>
-            Active Rooms: <strong className="font-mono">{activeRoomsCount}</strong>
-          </div>
-          <div className="px-3 py-1.5 rounded-lg border text-xs" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-surface)' }}>
-            Roster Active:{' '}
-            <strong className="font-mono">
-              {roster.entries.filter((r) => r.status === 'active').length}/{roster.entries.length}
-            </strong>
-          </div>
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="Close navigation"
+            className="md:hidden eval-btn-ghost h-8 w-8 p-0 items-center justify-center rounded-md shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
-      </div>
 
-      {/* Tab Navigation (hidden while editing a quiz) */}
-      {!editingQuiz && (
-        <div className="flex max-w-full items-center gap-4 overflow-x-auto border-b" style={{ borderColor: 'var(--eval-border)' }} role="tablist" aria-label="Workspace sections">
+        {/* Navigation Links */}
+        <nav className="space-y-0.5" role="tablist" aria-label="Workspace sections">
           {TABS.map((tab) => {
             const Icon = tab.icon;
-            const active = activeTab === tab.id;
+            const active = activeTab === tab.id && !editingQuiz;
+            const badge =
+              tab.id === 'trash' && trashCount > 0
+                ? trashCount
+                : tab.id === 'rooms' && activeRoomsCount > 0
+                  ? activeRoomsCount
+                  : null;
             return (
               <button
                 key={tab.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setActiveTab(tab.id)}
-                className={`relative inline-flex shrink-0 items-center gap-2 px-1 py-3 text-xs font-medium transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-[var(--eval-accent)] after:transition-transform after:content-[''] ${active ? 'after:scale-x-100' : 'hover:after:scale-x-100'}`}
-                style={{ color: active ? 'var(--eval-ink)' : 'var(--eval-muted)' }}
+                title={isCollapsed ? tab.label : undefined}
+                onClick={() => {
+                  setEditingQuiz(null);
+                  setActiveTab(tab.id);
+                  setMobileSidebarOpen(false);
+                }}
+                className={`flex w-full items-center ${isCollapsed ? 'justify-center px-2' : 'justify-between px-2.5'} py-2 rounded-md text-xs font-medium transition-colors ${
+                  active ? 'bg-[var(--eval-surface)] shadow-sm' : 'hover:bg-[var(--eval-surface-muted)]'
+                }`}
+                style={{
+                  color: active ? 'var(--eval-ink)' : 'var(--eval-muted)',
+                  borderLeft: active && !isCollapsed ? '2px solid var(--eval-accent)' : '2px solid transparent',
+                }}
               >
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
-                {tab.id === 'trash' && library.trashFolders.length + library.trashQuizzes.length > 0 && (
-                  <span className="ml-0.5 text-[10px] font-mono" style={{ color: 'var(--eval-accent)' }}>{library.trashFolders.length + library.trashQuizzes.length}</span>
-                )}
-                {tab.id === 'rooms' && activeRoomsCount > 0 && (
-                  <span className="ml-0.5 text-[10px] font-mono" style={{ color: 'var(--eval-accent)' }}>
-                    {activeRoomsCount}
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="h-4 w-4 shrink-0" style={active ? { color: 'var(--eval-accent)' } : undefined} />
+                  {!isCollapsed && <span className="truncate">{tab.label}</span>}
+                </span>
+                {!isCollapsed && badge !== null && (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded" style={{ color: 'var(--eval-accent)', backgroundColor: 'var(--eval-surface-muted)' }}>
+                    {badge}
                   </span>
                 )}
               </button>
             );
           })}
+        </nav>
+      </div>
+
+      {/* Bottom Profile & Quick Status */}
+      <div className="pt-3 mt-3 border-t space-y-2" style={{ borderColor: 'var(--eval-border)' }}>
+        {!isCollapsed && (
+          <div className="flex items-center justify-between gap-2 px-2 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+            <span>Rooms: <strong className="font-mono" style={{ color: 'var(--eval-ink)' }}>{activeRoomsCount}</strong></span>
+            <span>Active: <strong className="font-mono" style={{ color: 'var(--eval-ink)' }}>{activeRosterCount}/{roster.entries.length}</strong></span>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setShowProfileModal(true);
+            setMobileSidebarOpen(false);
+          }}
+          title="Edit Teacher Profile"
+          className={`flex w-full items-center ${isCollapsed ? 'justify-center px-1' : 'gap-2.5 px-2'} py-2 rounded-md text-left transition-colors hover:bg-[var(--eval-surface-muted)]`}
+        >
+          <span
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
+            style={{ backgroundColor: 'var(--eval-accent)', color: '#f2f4f3' }}
+          >
+            {initials}
+          </span>
+          {!isCollapsed && (
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-medium" style={{ color: 'var(--eval-ink)' }}>
+                {displayTeacherName}
+              </div>
+              <div className="truncate text-[10px]" style={{ color: 'var(--eval-muted)' }}>
+                {teacherProfile.designation || 'Edit Teacher Profile'}
+              </div>
+            </div>
+          )}
+          {!isCollapsed && <UserCog className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--eval-muted)' }} />}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+      {/* Mobile / Short-screen Compact Top Bar */}
+      <div className="flex md:hidden items-center justify-between gap-3 pb-3 mb-4 border-b" style={{ borderColor: 'var(--eval-border)' }}>
+        <button
+          type="button"
+          onClick={() => setMobileSidebarOpen(true)}
+          className="eval-btn-secondary h-8 px-2.5 py-1 text-xs"
+          aria-label="Open workspace menu"
+        >
+          <Menu className="h-4 w-4" />
+          <span>{TABS.find((t) => t.id === activeTab)?.label || 'Workspace'}</span>
+        </button>
+        <div className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+          <span>Rooms: <strong className="font-mono" style={{ color: 'var(--eval-ink)' }}>{activeRoomsCount}</strong></span>
+          <span>Active: <strong className="font-mono" style={{ color: 'var(--eval-ink)' }}>{activeRosterCount}/{roster.entries.length}</strong></span>
+        </div>
+      </div>
+
+      {/* Mobile Slide-Over Sidebar */}
+      {mobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div className="fixed inset-0 bg-black/40" onClick={() => setMobileSidebarOpen(false)} />
+          <aside
+            className="relative z-10 w-64 max-w-[80vw] h-full p-3 border-r shadow-lg"
+            style={{ backgroundColor: 'var(--eval-bg)', borderColor: 'var(--eval-border)' }}
+          >
+            {renderSidebarContent(false)}
+          </aside>
         </div>
       )}
 
-      {/* Main Content Area */}
+      <div className="flex items-start gap-5">
+        {/* Desktop Collapsible Sticky Sidebar */}
+        <aside
+          className={`hidden md:block shrink-0 sticky top-16 max-h-[calc(100vh-5rem)] rounded-md border p-2.5 transition-all duration-200 ${
+            sidebarCollapsed ? 'w-14' : 'w-56'
+          }`}
+          style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}
+        >
+          {renderSidebarContent(sidebarCollapsed)}
+        </aside>
+
+        {/* Main Content Area */}
+        <main className="min-w-0 flex-1 space-y-5">
       {loading ? (
         <div className="eval-card p-12 text-center text-sm" style={{ color: 'var(--eval-muted)' }}>
           Loading workspace...
@@ -374,6 +483,8 @@ export default function TeacherWorkspacePage() {
           )}
         </>
       )}
+        </main>
+      </div>
 
       {/* Assign Quiz Modal */}
       {assigningQuiz && (
