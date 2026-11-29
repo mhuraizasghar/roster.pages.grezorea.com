@@ -59,6 +59,7 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [editingId, setEditingId] = useState('');
+  const [selectedMemberIds, setSelectedMemberIds] = useState(() => new Set());
   const [targetParentId, setTargetParentId] = useState(null);
   const [dialog, setDialog] = useState(null); // 'create' | 'edit' | 'import' | null
   const [importText, setImportText] = useState('');
@@ -147,9 +148,20 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
     setBusy(true);
     try {
       await api.patch(`/api/groups/${editingId}`, { name: cleanName, description });
+      const changedEntries = entries.filter((entry) => {
+        const wasMember = entry.groupId === editingId;
+        const isMember = selectedMemberIds.has(entry.id);
+        return wasMember !== isMember;
+      });
+      for (const entry of changedEntries) {
+        await api.patch(`/api/roster/${entry.id}`, {
+          groupId: selectedMemberIds.has(entry.id) ? editingId : null,
+        });
+      }
       setEditingId('');
       setName('');
       setDescription('');
+      setSelectedMemberIds(new Set());
       setDialog(null);
       showToast('Group updated.');
       await onRefresh();
@@ -395,6 +407,67 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
     } finally {
       setBusy(false);
     }
+  };
+
+  const renderGroupTree = (groupNode, depth = 0) => {
+    const childGroups = groups.filter((g) => g.parentId === groupNode.id);
+    const groupStudents = entries.filter((e) => e.groupId === groupNode.id);
+    const isNodeExpanded = expandedGroups.has(groupNode.id);
+    return (
+      <React.Fragment key={`tree-${groupNode.id}`}>
+        <div className="flex items-center gap-1.5 py-1" style={{ paddingLeft: `${depth * 16}px` }}>
+          <button
+            type="button"
+            onClick={() => toggleExpand(groupNode.id)}
+            aria-label={`${isNodeExpanded ? 'Collapse' : 'Expand'} ${groupNode.name}`}
+            className="p-0.5"
+          >
+            <ChevronRight
+              className={`h-3.5 w-3.5 transition-transform ${isNodeExpanded ? 'rotate-90' : ''}`}
+              style={{ color: 'var(--eval-muted)' }}
+            />
+          </button>
+          <Folder className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--eval-accent)' }} />
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setCurrentGroupId(groupNode.id);
+            }}
+            className="min-w-0 truncate text-left text-xs font-medium hover:underline"
+          >
+            {groupNode.name}
+          </button>
+          <span className="ml-auto pr-2 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+            {childGroups.length ? `${childGroups.length} subgroups · ` : ''}
+            {groupStudents.length} students
+          </span>
+        </div>
+        {isNodeExpanded && (
+          <>
+            {childGroups.map((child) => renderGroupTree(child, depth + 1))}
+            {groupStudents.map((stu) => {
+              const stuEmail = stu.studentEmail || stu.email || '';
+              return (
+                <div
+                  key={`tree-stu-${stu.id}`}
+                  className="flex items-center gap-2 py-1 text-xs"
+                  style={{ paddingLeft: `${(depth + 1) * 16 + 22}px` }}
+                >
+                  <Users className="h-3 w-3 shrink-0" style={{ color: 'var(--eval-muted)' }} />
+                  <span className="truncate font-medium">{stu.displayName || stuEmail}</span>
+                  {stu.displayName && stuEmail && (
+                    <span className="truncate font-mono text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                      {stuEmail}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </>
+        )}
+      </React.Fragment>
+    );
   };
 
   return (
@@ -656,7 +729,6 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
                     <ActionMenu
                       label={`Options for ${group.name}`}
                       items={[
-                        { label: expanded ? 'Hide members' : 'Manage members', icon: Users, onSelect: () => toggleExpand(group.id) },
                         {
                           label: 'New subgroup',
                           icon: FolderPlus,
@@ -675,6 +747,10 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
                             setName(group.name);
                             setDescription(group.description || '');
                             setEditingId(group.id);
+                            setMemberSearch('');
+                            setSelectedMemberIds(
+                              new Set(entries.filter((e) => e.groupId === group.id).map((e) => e.id)),
+                            );
                             setDialog('edit');
                           },
                         },
@@ -685,81 +761,30 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
                   )}
                 </div>
 
-                {/* Inline Expanded Subgroups & Student Members */}
+                {/* Clean Tree Mapping of Subgroups & Students */}
                 {expanded && (
-                  <div className="ml-8 mr-3 mb-3 pl-4 border-l space-y-3 pt-2" style={{ borderColor: 'var(--eval-border)' }}>
-                    {subgroupCount > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--eval-muted)' }}>
-                          Subgroups ({subgroupCount})
-                        </div>
-                        <div className="space-y-1">
-                          {groups
-                            .filter((sub) => sub.parentId === group.id)
-                            .map((sub) => {
-                              const subMembers = entries.filter((e) => e.groupId === sub.id).length;
-                              return (
-                                <button
-                                  key={sub.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSearch('');
-                                    setCurrentGroupId(sub.id);
-                                  }}
-                                  className="flex w-full items-center gap-2 px-2 py-1.5 rounded text-left text-xs hover:bg-[var(--eval-bg)]"
-                                >
-                                  <Folder className="h-3.5 w-3.5" style={{ color: 'var(--eval-accent)' }} />
-                                  <span className="font-medium truncate flex-1">{sub.name}</span>
-                                  <span className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{subMembers} students</span>
-                                </button>
-                              );
-                            })}
-                        </div>
+                  <div className="ml-8 mr-3 mb-2 pl-3 border-l space-y-0.5 py-1" style={{ borderColor: 'var(--eval-border)' }}>
+                    {groups.filter((sub) => sub.parentId === group.id).map((sub) => renderGroupTree(sub, 0))}
+                    {entries
+                      .filter((entry) => entry.groupId === group.id)
+                      .map((entry) => {
+                        const email = entry.studentEmail || entry.email || '';
+                        return (
+                          <div key={`stu-${entry.id}`} className="flex items-center gap-2 px-2 py-1 text-xs">
+                            <Users className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--eval-muted)' }} />
+                            <span className="truncate font-medium">{entry.displayName || email}</span>
+                            {entry.displayName && email && (
+                              <span className="truncate font-mono text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                                {email}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    {subgroupCount === 0 && memberCount === 0 && (
+                      <div className="px-2 py-1 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                        No subgroups or students assigned yet.
                       </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-semibold">Group members ({memberCount})</div>
-                        <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>
-                          Select students to add or remove from {group.name}.
-                        </div>
-                      </div>
-                      <div className="relative w-full sm:w-56">
-                        <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
-                        <input
-                          value={memberSearch}
-                          onChange={(event) => setMemberSearch(event.target.value)}
-                          className="eval-input w-full py-1.5 pl-8 text-xs"
-                          placeholder="Filter students"
-                          aria-label="Filter students in group manager"
-                        />
-                      </div>
-                    </div>
-
-                    {visibleEntries.length ? (
-                      <div className="max-h-60 overflow-y-auto divide-y rounded-lg" style={{ border: '1px solid var(--eval-border)', borderColor: 'var(--eval-border)' }}>
-                        {visibleEntries.map((entry) => {
-                          const email = entry.studentEmail || entry.email || '';
-                          const member = entry.groupId === group.id;
-                          return (
-                            <label key={entry.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-xs hover:bg-[var(--eval-bg)]">
-                              <input
-                                type="checkbox"
-                                checked={member}
-                                disabled={busy}
-                                onChange={(event) => setMembership(entry, group.id, event.target.checked)}
-                              />
-                              <span className="min-w-0 flex-1 truncate font-medium">{entry.displayName || email}</span>
-                              <span className="truncate font-mono text-[11px]" style={{ color: 'var(--eval-muted)' }}>{email}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="py-3 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
-                        No students match this filter.
-                      </p>
                     )}
                   </div>
                 )}
@@ -826,13 +851,62 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
               Description <span style={{ color: 'var(--eval-muted)' }}>(optional)</span>
               <textarea
                 className="eval-input mt-1 w-full text-xs"
-                rows={3}
+                rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 maxLength={300}
                 placeholder="Course, section, or term"
               />
             </label>
+            {dialog === 'edit' && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium">Students ({selectedMemberIds.size})</span>
+                  {entries.length > 5 && (
+                    <input
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      className="eval-input py-1 px-2 text-[11px] w-44"
+                      placeholder="Filter students…"
+                      aria-label="Filter students in edit group"
+                    />
+                  )}
+                </div>
+                {visibleEntries.length ? (
+                  <div className="max-h-44 overflow-y-auto divide-y rounded-md border" style={{ borderColor: 'var(--eval-border)' }}>
+                    {visibleEntries.map((entry) => {
+                      const email = entry.studentEmail || entry.email || '';
+                      const checked = selectedMemberIds.has(entry.id);
+                      return (
+                        <label key={entry.id} className="flex cursor-pointer items-center gap-2.5 px-2.5 py-1.5 text-xs hover:bg-[var(--eval-surface-muted)]">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={busy}
+                            onChange={(e) => {
+                              setSelectedMemberIds((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(entry.id);
+                                else next.delete(entry.id);
+                                return next;
+                              });
+                            }}
+                          />
+                          <span className="min-w-0 flex-1 truncate font-medium">{entry.displayName || email}</span>
+                          {entry.displayName && email && (
+                            <span className="truncate font-mono text-[11px]" style={{ color: 'var(--eval-muted)' }}>{email}</span>
+                          )}
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="py-2 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
+                    No students on roster yet.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
