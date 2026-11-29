@@ -845,8 +845,20 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       const profile = await getCurrentProfile();
       if (profile.role !== 'student') throw new Error('Sign in to a student account to accept invitations.');
       const { data: changedCount, error } = await supabase.rpc('roster_activate_student_links');
-      if (error) throw error;
-      return { ok: true, accepted: Number(changedCount || 0) };
+      if (!error) return { ok: true, accepted: Number(changedCount || 0) };
+      if (!isMissingRpcSignature(error) && !/schema cache|roster_activate_student_links/i.test(error.message || '')) {
+        throw error;
+      }
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      const res = await fetch('/api/student/accept-invitations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || error.message || 'Could not accept invitation.');
+      return payload;
     }
     const cachedEmail = String(JSON.parse(localStorage.getItem('roster.auth.user') || 'null')?.email || '').toLowerCase();
     let accepted = 0;
