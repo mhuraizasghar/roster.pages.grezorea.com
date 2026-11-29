@@ -14,9 +14,14 @@ import {
 import { api, getStoredToken } from '../../lib/api';
 import { useToast } from '../Toast';
 
-export default function ReportsPanel({ initialTarget = null }) {
+export default function ReportsPanel({ initialTarget = null, onSelectTarget = null }) {
   const [overview, setOverview] = useState({ assignmentReports: [], roomReports: [] });
   const [selected, setSelected] = useState(initialTarget);
+
+  const selectReport = (target) => {
+    setSelected(target);
+    onSelectTarget?.(target);
+  };
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -146,7 +151,7 @@ export default function ReportsPanel({ initialTarget = null }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setSelected(null)}
+            onClick={() => selectReport(null)}
             className="eval-btn-secondary text-xs py-2"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> All Reports
@@ -412,7 +417,7 @@ export default function ReportsPanel({ initialTarget = null }) {
               <button
                 key={rep.id}
                 type="button"
-                onClick={() => setSelected({ type: 'assignment', id: rep.id })}
+                onClick={() => selectReport({ type: 'assignment', id: rep.id })}
                 className="eval-card eval-card-hover p-5 text-left flex items-center justify-between gap-4"
               >
                 <div className="space-y-1 min-w-0">
@@ -447,7 +452,7 @@ export default function ReportsPanel({ initialTarget = null }) {
               <button
                 key={rep.id}
                 type="button"
-                onClick={() => setSelected({ type: 'room', id: rep.id })}
+                onClick={() => selectReport({ type: 'room', id: rep.id })}
                 className="eval-card eval-card-hover p-5 text-left flex items-center justify-between gap-4"
               >
                 <div className="space-y-1 min-w-0">

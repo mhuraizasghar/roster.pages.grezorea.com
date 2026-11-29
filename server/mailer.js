@@ -54,32 +54,24 @@ function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, ctaLabel, ctaUr
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f2f4f3;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border:1px solid #d9d0c7;border-radius:10px;overflow:hidden;">
-          <!-- Header with Roster Logo -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border-radius:0;">
           <tr>
-            <td style="padding:24px 28px;border-bottom:1px solid #eae6e1;background-color:#ffffff;">
+            <td style="padding:24px 28px 16px 28px;background-color:#49111c;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
                   <td style="vertical-align:middle;">
-                    <img src="${escapeHtml(logoUrl)}" alt="Roster" height="28" style="height:28px;width:auto;vertical-align:middle;display:inline-block;margin-right:10px;" />
-                    <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#0a0908;vertical-align:middle;">Roster</span>
+                    <img src="${escapeHtml(logoUrl)}" alt="Roster" height="28" style="height:28px;width:auto;vertical-align:middle;display:inline-block;margin-right:10px;border-radius:0;" />
+                    <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f2f4f3;vertical-align:middle;">Roster</span>
                   </td>
-                  <td align="right" style="vertical-align:middle;font-size:11px;color:#5e503f;letter-spacing:0.06em;text-transform:uppercase;">
+                  <td align="right" style="vertical-align:middle;font-size:11px;color:#d9d0c7;letter-spacing:0.06em;text-transform:uppercase;">
                     ${escapeHtml(eyebrow)}
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
-
-          <!-- Accent Hairline -->
           <tr>
-            <td style="height:3px;background-color:#49111c;font-size:0;line-height:0;">&nbsp;</td>
-          </tr>
-
-          <!-- Body -->
-          <tr>
-            <td style="padding:28px;">
+            <td style="padding:28px;background-color:#ffffff;">
               <h1 style="margin:0 0 14px 0;font-size:20px;line-height:1.3;font-weight:600;color:#0a0908;">
                 ${escapeHtml(heading)}
               </h1>
@@ -89,7 +81,7 @@ function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, ctaLabel, ctaUr
               ${
                 ctaLabel && ctaUrl
                   ? `<div style="margin-top:24px;">
-                      <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:11px 20px;border-radius:8px;">
+                      <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:11px 20px;border-radius:0;">
                         ${escapeHtml(ctaLabel)}
                       </a>
                     </div>`
@@ -97,13 +89,13 @@ function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, ctaLabel, ctaUr
               }
             </td>
           </tr>
-
-          <!-- Footer -->
           <tr>
-            <td style="padding:18px 28px;background-color:#f8f7f6;border-top:1px solid #eae6e1;font-size:12px;line-height:1.5;color:#5e503f;">
-              <div>${escapeHtml(footerNote || 'Sent by Roster Classroom Assessment Platform.')}</div>
-              <div style="margin-top:4px;font-size:11px;color:#a9927d;">
-                Roster &middot; ${escapeHtml(appUrl.replace(/^https?:\/\//, ''))}
+            <td style="padding:20px 28px;background-color:#f8f7f6;font-size:12px;line-height:1.6;color:#5e503f;">
+              <p style="margin:0 0 10px 0;">${escapeHtml(footerNote || 'You received this email from Roster Classroom Assessment Platform because your email is registered with an instructor workspace.')}</p>
+              <div style="font-size:11px;">
+                <a href="${escapeHtml(appUrl)}/student/login" style="color:#49111c;text-decoration:underline;margin-right:14px;">Student Portal</a>
+                <a href="${escapeHtml(appUrl)}/teacher/login" style="color:#49111c;text-decoration:underline;margin-right:14px;">Instructor Portal</a>
+                <a href="${escapeHtml(appUrl)}" style="color:#49111c;text-decoration:underline;">Roster Home</a>
               </div>
             </td>
           </tr>
@@ -182,6 +174,35 @@ export function createMailer(options = {}) {
     },
 
     send,
+
+    sendStudentInvitation({ to, studentName, teacherName, designation, subjects, institution, bio, groupName }) {
+      const loginUrl = `${cfg.appUrl}/student/login`;
+      const html = renderEmailLayout({
+        appUrl: cfg.appUrl,
+        eyebrow: 'Workspace Invitation',
+        heading: `You were added to ${teacherName || 'your instructor'}'s workspace`,
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName || 'Student')},</p>
+          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName || 'Your Instructor')}</strong> has added you to their Roster classroom workspace${groupName ? ` (Group: <strong>${escapeHtml(groupName)}</strong>)` : ''}.</p>
+          <div style="margin:16px 0;padding:16px;background-color:#f2f4f3;border-radius:0;">
+            <div style="font-size:13px;font-weight:700;color:#0a0908;">${escapeHtml(teacherName || 'Instructor')}</div>
+            ${designation ? `<div style="font-size:12px;color:#5e503f;margin-top:2px;">${escapeHtml(designation)}${institution ? ` &middot; ${escapeHtml(institution)}` : ''}</div>` : (institution ? `<div style="font-size:12px;color:#5e503f;margin-top:2px;">${escapeHtml(institution)}</div>` : '')}
+            ${subjects ? `<div style="font-size:12px;color:#2c2623;margin-top:8px;"><strong>Subjects:</strong> ${escapeHtml(subjects)}</div>` : ''}
+            ${bio ? `<div style="font-size:12px;color:#5e503f;margin-top:6px;">${escapeHtml(bio)}</div>` : ''}
+          </div>
+          <p style="margin:0;">Sign in to the Student Portal to access your assignments and live sessions.</p>
+        `,
+        ctaLabel: 'Sign In to Student Portal',
+        ctaUrl: loginUrl,
+        footerNote: `You received this invitation because ${teacherName || 'an instructor'} added your email to their Roster student list.`,
+      });
+      return send({
+        to,
+        subject: `${teacherName || 'Your Instructor'} added you to Roster`,
+        html,
+        text: `Hello ${studentName || 'Student'},\n\n${teacherName || 'Your Instructor'} added you to their Roster workspace.\nSign in at: ${loginUrl}\n`,
+      });
+    },
 
     sendStudentOtp({ to, code }) {
       const html = renderEmailLayout({

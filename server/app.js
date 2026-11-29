@@ -225,6 +225,10 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
     let result;
     if (template === 'student-otp') {
       result = await activeMailer.sendStudentOtp({ to, code: String(data.code || '') });
+    } else if (template === 'student-invitation') {
+      result = await activeMailer.sendStudentInvitation({ to, ...data });
+    } else if (template === 'assignment-published') {
+      result = await activeMailer.sendAssignmentPublished({ to, ...data });
     } else if (template === 'password-reset') {
       result = await activeMailer.sendPasswordReset({ to, displayName: data.displayName, token: String(data.code || data.token || '') });
     } else if (template === 'email-verification') {

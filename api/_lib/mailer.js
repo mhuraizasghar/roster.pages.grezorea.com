@@ -47,33 +47,36 @@ function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, footerNote }) {
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f2f4f3;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border:1px solid #d9d0c7;border-radius:10px;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border-radius:0;">
           <tr>
-            <td style="padding:24px 28px;border-bottom:1px solid #eae6e1;background-color:#ffffff;">
+            <td style="padding:24px 28px 16px 28px;background-color:#49111c;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
                   <td style="vertical-align:middle;">
-                    <img src="${escapeHtml(logoUrl)}" alt="Roster" height="28" style="height:28px;width:auto;vertical-align:middle;display:inline-block;margin-right:10px;" />
-                    <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#0a0908;vertical-align:middle;">Roster</span>
+                    <img src="${escapeHtml(logoUrl)}" alt="Roster" height="28" style="height:28px;width:auto;vertical-align:middle;display:inline-block;margin-right:10px;border-radius:0;" />
+                    <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f2f4f3;vertical-align:middle;">Roster</span>
                   </td>
-                  <td align="right" style="vertical-align:middle;font-size:11px;color:#5e503f;letter-spacing:0.06em;text-transform:uppercase;">
+                  <td align="right" style="vertical-align:middle;font-size:11px;color:#d9d0c7;letter-spacing:0.06em;text-transform:uppercase;">
                     ${escapeHtml(eyebrow)}
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
-          <tr><td style="height:3px;background-color:#49111c;font-size:0;line-height:0;">&nbsp;</td></tr>
           <tr>
-            <td style="padding:28px;">
+            <td style="padding:28px;background-color:#ffffff;">
               <h1 style="margin:0 0 14px 0;font-size:20px;line-height:1.3;font-weight:600;color:#0a0908;">${escapeHtml(heading)}</h1>
               <div style="font-size:14px;line-height:1.65;color:#2c2623;">${bodyHtml}</div>
             </td>
           </tr>
           <tr>
-            <td style="padding:18px 28px;background-color:#f8f7f6;border-top:1px solid #eae6e1;font-size:12px;line-height:1.5;color:#5e503f;">
-              <div>${escapeHtml(footerNote || 'Sent by Roster Classroom Assessment Platform.')}</div>
-              <div style="margin-top:4px;font-size:11px;color:#a9927d;">Roster &middot; ${escapeHtml(appUrl.replace(/^https?:\/\//, ''))}</div>
+            <td style="padding:20px 28px;background-color:#f8f7f6;font-size:12px;line-height:1.6;color:#5e503f;">
+              <p style="margin:0 0 10px 0;">${escapeHtml(footerNote || 'You received this email from Roster Classroom Assessment Platform because your email is registered with an instructor workspace.')}</p>
+              <div style="font-size:11px;">
+                <a href="${escapeHtml(appUrl)}/student/login" style="color:#49111c;text-decoration:underline;margin-right:14px;">Student Portal</a>
+                <a href="${escapeHtml(appUrl)}/teacher/login" style="color:#49111c;text-decoration:underline;margin-right:14px;">Instructor Portal</a>
+                <a href="${escapeHtml(appUrl)}" style="color:#49111c;text-decoration:underline;">Roster Home</a>
+              </div>
             </td>
           </tr>
         </table>
@@ -95,7 +98,7 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
         heading: 'Your Roster login code',
         bodyHtml: `
           <p style="margin:0 0 14px 0;">Enter this 6-digit verification code in Roster to complete your sign-in:</p>
-          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;border:1px solid #d9d0c7;border-radius:8px;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;">
+          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:0;">
             ${escapeHtml(code)}
           </div>
           <p style="margin:0;font-size:12px;color:#5e503f;">This code expires in 10 minutes. If you did not request a sign-in code, you can ignore this email.</p>
@@ -103,6 +106,62 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
         footerNote: 'Never share your verification code with anyone.',
       }),
       text: `Your Roster login verification code is: ${code}\nIt expires in 10 minutes.\n\nNever share this code with anyone.\n`,
+    };
+  }
+  if (template === 'student-invitation') {
+    const studentName = String(data.studentName || 'Student').trim();
+    const teacherName = String(data.teacherName || 'Your Instructor').trim();
+    const designation = String(data.designation || '').trim();
+    const subjects = String(data.subjects || '').trim();
+    const institution = String(data.institution || '').trim();
+    const bio = String(data.bio || '').trim();
+    const groupName = String(data.groupName || '').trim();
+    const loginUrl = `${appUrl}/student/login`;
+    return {
+      subject: `${teacherName} added you to Roster`,
+      html: renderEmailLayout({
+        appUrl,
+        eyebrow: 'Workspace Invitation',
+        heading: `You were added to ${teacherName}'s workspace`,
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName)},</p>
+          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName)}</strong> has added you to their Roster classroom workspace${groupName ? ` (Group: <strong>${escapeHtml(groupName)}</strong>)` : ''}.</p>
+          <div style="margin:16px 0;padding:16px;background-color:#f2f4f3;border-radius:0;">
+            <div style="font-size:13px;font-weight:700;color:#0a0908;">${escapeHtml(teacherName)}</div>
+            ${designation ? `<div style="font-size:12px;color:#5e503f;margin-top:2px;">${escapeHtml(designation)}${institution ? ` &middot; ${escapeHtml(institution)}` : ''}</div>` : (institution ? `<div style="font-size:12px;color:#5e503f;margin-top:2px;">${escapeHtml(institution)}</div>` : '')}
+            ${subjects ? `<div style="font-size:12px;color:#2c2623;margin-top:8px;"><strong>Subjects:</strong> ${escapeHtml(subjects)}</div>` : ''}
+            ${bio ? `<div style="font-size:12px;color:#5e503f;margin-top:6px;">${escapeHtml(bio)}</div>` : ''}
+          </div>
+          <p style="margin:0 0 16px 0;">Sign in to the Student Portal using your email address or Google account to view your assignments and live classrooms.</p>
+          <a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:11px 20px;border-radius:0;">Sign In to Student Portal</a>
+        `,
+        footerNote: `You received this invitation because ${teacherName} added your email to their Roster student list.`,
+      }),
+      text: `Hello ${studentName},\n\n${teacherName}${designation ? ` (${designation})` : ''} added you to their Roster workspace.${subjects ? `\nSubjects: ${subjects}` : ''}${bio ? `\nInfo: ${bio}` : ''}\n\nSign in at: ${loginUrl}\n`,
+    };
+  }
+  if (template === 'assignment-published') {
+    const studentName = String(data.studentName || 'Student').trim();
+    const teacherName = String(data.teacherName || 'Instructor').trim();
+    const title = String(data.title || 'New Assignment').trim();
+    const subject = String(data.subject || '').trim();
+    const dueAt = data.dueAt ? String(data.dueAt) : '';
+    const loginUrl = `${appUrl}/student/login`;
+    return {
+      subject: `${title} — New assignment in Roster`,
+      html: renderEmailLayout({
+        appUrl,
+        eyebrow: 'New Assignment',
+        heading: title,
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName)},</p>
+          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName)}</strong> published a new assessment${subject ? ` in <strong>${escapeHtml(subject)}</strong>` : ''}: <strong>${escapeHtml(title)}</strong>.</p>
+          ${dueAt ? `<p style="margin:0 0 14px 0;font-size:13px;color:#5e503f;">Due: <strong style="color:#0a0908;">${escapeHtml(dueAt)}</strong></p>` : ''}
+          <a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:11px 20px;border-radius:0;">Open Student Portal</a>
+        `,
+        footerNote: 'You received this notification because an assignment was published to your Roster group or email.',
+      }),
+      text: `Hello ${studentName},\n\n${teacherName} published "${title}".${dueAt ? `\nDue: ${dueAt}` : ''}\n\nSign in at: ${loginUrl}\n`,
     };
   }
   if (template === 'password-reset') {
@@ -117,7 +176,7 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(displayName)},</p>
           <p style="margin:0 0 14px 0;">We received a request to reset the password for your Roster account. Enter the recovery code below on the Reset Password screen:</p>
-          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;border:1px solid #d9d0c7;border-radius:8px;font-family:monospace;font-size:26px;font-weight:700;letter-spacing:0.22em;color:#49111c;">
+          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:26px;font-weight:700;letter-spacing:0.22em;color:#49111c;border-radius:0;">
             ${escapeHtml(code)}
           </div>
           <p style="margin:0;font-size:12px;color:#5e503f;">This recovery code expires in 15 minutes.</p>

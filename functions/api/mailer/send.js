@@ -8,6 +8,27 @@ import {
   verifySessionToken,
 } from '../../_lib/mailer.js';
 
+async function isAuthenticatedRequest(env, bearer) {
+  if (!bearer) return false;
+  if (env.SESSION_SECRET) {
+    const session = await verifySessionToken(env.SESSION_SECRET, bearer);
+    if (session) return true;
+  }
+  const supabaseUrl = String(env.SUPABASE_URL || env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+  const anonKey = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY;
+  if (supabaseUrl && anonKey) {
+    try {
+      const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+        headers: { apikey: anonKey, Authorization: `Bearer ${bearer}` },
+      });
+      if (res.ok) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   const headers = corsHeaders(request, 'POST, OPTIONS');
@@ -16,8 +37,7 @@ export async function onRequest(context) {
 
   const authHeader = request.headers.get('Authorization') || '';
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const session = await verifySessionToken(env.SESSION_SECRET, bearer);
-  if (!session) {
+  if (!(await isAuthenticatedRequest(env, bearer))) {
     return Response.json({ ok: false, error: 'Authentication required.' }, { status: 401, headers });
   }
 

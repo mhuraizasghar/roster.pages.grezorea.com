@@ -19,6 +19,55 @@ function isMissingColumnError(error, column = '') {
   return error?.code === 'PGRST204' || new RegExp(`could not find the ['"]?${column}['"]? column`, 'i').test(msg);
 }
 
+async function getMailerAuthToken() {
+  try {
+    const stored = localStorage.getItem('eval.session.token');
+    if (stored) return stored;
+  } catch { /* ignore */ }
+  if (isSupabaseConfigured && supabase) {
+    const { data } = await supabase.auth.getSession().catch(() => ({ data: null }));
+    if (data?.session?.access_token) return data.session.access_token;
+  }
+  return '';
+}
+
+function getTeacherInviteMeta(profile) {
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem('roster.teacher.profile.v1') || '{}'); } catch { /* ignore */ }
+  return {
+    teacherName: stored.displayName || profile?.display_name || 'Your Instructor',
+    designation: stored.designation || '',
+    institution: stored.institutionName || profile?.institution_name || '',
+    subjects: stored.subjects || '',
+    bio: stored.bio || '',
+  };
+}
+
+async function sendStudentInvitationEmail({ to, studentName, groupName, profile }) {
+  const token = await getMailerAuthToken();
+  if (!token || !to) return { sent: false, error: 'Not authenticated for mailing.' };
+  const meta = getTeacherInviteMeta(profile);
+  const res = await fetch('/api/mailer/send', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      to,
+      template: 'student-invitation',
+      data: {
+        studentName: studentName || 'Student',
+        groupName: groupName || '',
+        ...meta,
+      },
+    }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) return { sent: false, error: payload.error || 'Could not send invitation email.' };
+  return { sent: true, id: payload.id || null };
+}
+
 async function joinLiveRoomWithSchemaFallback(code, studentName, savedParticipantId) {
   const current = liveRoomJoinRequests.get(code);
   if (current) return current;
@@ -389,7 +438,7 @@ export async function workspaceRequest(method, path, body = {}) {
       if (!assignment) throw new Error('Assignment report not found.');
 
       const [{ data: rawQuestions, error: qErr }, { data: rawAttempts, error: attErr }] = await Promise.all([
-        supabase.from('quiz_questions').select('id,position,type,prompt,options,points').eq('quiz_version_id', assignment.quiz_version_id).order('position'),
+        supabase.from('questions').select('id,position,type,prompt,options,points').eq('quiz_version_id', assignment.quiz_version_id).order('position'),
         supabase.from('attempts').select('id,student_id,student_email,status,score,max_score,percent,submitted_at').eq('assignment_id', assignment.id).in('status', ['submitted', 'late']).order('submitted_at', { ascending: false }),
       ]);
       if (qErr) throw qErr;
@@ -873,6 +922,14 @@ export async function workspaceRequest(method, path, body = {}) {
         }
         const { data: created, error } = await supabase.from('roster_entries').upsert({ teacher_id: profileId, student_email: studentEmail, display_name: body.displayName || '', group_id: body.groupId || null, status: 'pending' }, { onConflict: 'teacher_id,student_email' }).select('*').single();
         if (error) throw error;
+        const teacherProf = await getCurrentProfile().catch(() => null);
+        const groupName = body.groupId ? (await supabase.from('groups').select('name').eq('id', body.groupId).maybeSingle()).data?.name || '' : '';
+        sendStudentInvitationEmail({
+          to: created.student_email,
+          studentName: created.display_name || '',
+          groupName,
+          profile: teacherProf,
+        }).catch(() => {});
         return data({ entry: { id: created.id, studentEmail: created.student_email, email: created.student_email, displayName: created.display_name || '', groupId: created.group_id, status: created.status, createdAt: created.created_at, updatedAt: created.updated_at } });
       }
     }
@@ -920,6 +977,18 @@ export async function workspaceRequest(method, path, body = {}) {
         if (error) throw error;
         importedCount += Math.min(250, toInsert.length - offset);
       }
+      if (toInsert.length) {
+        const teacherProf = await getCurrentProfile().catch(() => null);
+        Promise.all(
+          toInsert.slice(0, 50).map((item) =>
+            sendStudentInvitationEmail({
+              to: item.student_email,
+              studentName: item.display_name || '',
+              profile: teacherProf,
+            }).catch(() => {}),
+          ),
+        ).catch(() => {});
+      }
       return { importedCount, duplicateCount, invalidCount: invalid.length, invalid };
     }
     for (const item of body.entries || []) {
@@ -944,19 +1013,20 @@ export async function workspaceRequest(method, path, body = {}) {
   const resendInviteMatch = path.match(/^\/api\/roster\/([^/]+)\/resend-invitation$/);
   if (resendInviteMatch && method === 'POST') {
     if (!isSupabaseConfigured || !supabase) throw new Error('Invitation email is unavailable in this environment.');
-    const profileId = await getTeacherProfileId();
-    if (!profileId) throw new Error('Sign in as a teacher to resend this invitation.');
-    const { data: entry, error: entryError } = await supabase.from('roster_entries').select('student_email,status').eq('id', resendInviteMatch[1]).eq('teacher_id', profileId).maybeSingle();
+    const profile = await getCurrentProfile();
+    if (!profile || profile.role !== 'teacher') throw new Error('Sign in as a teacher to resend this invitation.');
+    const { data: entry, error: entryError } = await supabase.from('roster_entries').select('student_email,display_name,group_id,status').eq('id', resendInviteMatch[1]).eq('teacher_id', profile.id).maybeSingle();
     if (entryError) throw entryError;
     if (!entry) throw new Error('Roster entry not found. Refresh the student list and try again.');
     if (entry.status === 'active') throw new Error('This student has already verified their account.');
-    const otpRes = await fetch('/api/auth/student/request-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: entry.student_email }),
+    const groupName = entry.group_id ? (await supabase.from('groups').select('name').eq('id', entry.group_id).maybeSingle()).data?.name || '' : '';
+    const mailRes = await sendStudentInvitationEmail({
+      to: entry.student_email,
+      studentName: entry.display_name || '',
+      groupName,
+      profile,
     });
-    const otpData = await otpRes.json().catch(() => ({}));
-    if (!otpRes.ok) throw new Error(otpData.error || 'Could not send invitation email.');
+    if (!mailRes.sent) throw new Error(mailRes.error || 'Could not send invitation email.');
     return { ok: true, email: entry.student_email };
   }
 

@@ -8,6 +8,24 @@ const {
   verifySessionToken,
 } = require('../_lib/mailer');
 
+async function isAuthenticatedRequest(bearer) {
+  if (!bearer) return false;
+  if (process.env.SESSION_SECRET && verifySessionToken(process.env.SESSION_SECRET, bearer)) return true;
+  const supabaseUrl = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+  const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+  if (supabaseUrl && anonKey) {
+    try {
+      const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+        headers: { apikey: anonKey, Authorization: `Bearer ${bearer}` },
+      });
+      if (res.ok) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 module.exports = async function handler(req, res) {
   setCors(req, res, 'POST, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
@@ -15,8 +33,9 @@ module.exports = async function handler(req, res) {
 
   const authHeader = String(req.headers.authorization || '');
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const session = verifySessionToken(process.env.SESSION_SECRET, bearer);
-  if (!session) return res.status(401).json({ ok: false, error: 'Authentication required.' });
+  if (!(await isAuthenticatedRequest(bearer))) {
+    return res.status(401).json({ ok: false, error: 'Authentication required.' });
+  }
 
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const to = normalizeEmail(body.to);
