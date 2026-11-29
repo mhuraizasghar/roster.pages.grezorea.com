@@ -154,20 +154,60 @@ const mapAssignment = (row, version, attempts = [], student = false) => {
   };
 };
 
+function gradeLiveQuestionResponse(question, response) {
+  const points = Number(question?.points || 1);
+  if (response === undefined || response === null || response === '') {
+    return { isCorrect: false, awardedPoints: 0 };
+  }
+  let isCorrect = false;
+  if (question.type === 'short_answer') {
+    const accepted = question.acceptedAnswers?.length ? question.acceptedAnswers : [question.correctAnswer];
+    isCorrect = accepted.some((value) => String(value).trim().toLowerCase() === String(response).trim().toLowerCase());
+  } else if (Array.isArray(question.correctAnswer) || Array.isArray(response)) {
+    isCorrect = JSON.stringify([...(Array.isArray(response) ? response : [response])].sort()) === JSON.stringify([...(Array.isArray(question.correctAnswer) ? question.correctAnswer : [question.correctAnswer])].sort());
+  } else {
+    isCorrect = response === question.correctAnswer || Number(response) === Number(question.correctAnswer);
+  }
+  return { isCorrect, awardedPoints: isCorrect ? points : 0 };
+}
+
 function normalizeStoredRoom(row, questions = [], participants = [], host = false, participantId = '') {
   const keyedResponses = {};
   const distributions = {};
   (questions || []).forEach((question, index) => { distributions[index] = {}; });
   const mappedParticipants = (participants || []).map((item) => {
     const responses = item.responses || {};
-    keyedResponses[item.id] = Object.fromEntries(Object.entries(responses).map(([index, response]) => [questions[Number(index)]?.id || index, typeof response === 'object' ? response : { response, isCorrect: null, awardedPoints: 0 }]));
+    let computedScore = 0;
+    const participantResponses = {};
+    for (const [index, rawEntry] of Object.entries(responses)) {
+      const qIndex = Number(index);
+      const q = questions[qIndex];
+      const qId = q?.id || index;
+      const base = typeof rawEntry === 'object' && rawEntry !== null
+        ? { ...rawEntry }
+        : { response: rawEntry, isCorrect: null, awardedPoints: 0 };
+      const hasKey = q && (q.correctAnswer !== undefined && q.correctAnswer !== null || (q.acceptedAnswers && q.acceptedAnswers.length > 0));
+      const canGrade = hasKey && (host || row.status === 'ended' || (row.revealed_current && qIndex === Number(row.current_index || 0)));
+      if (canGrade) {
+        const graded = gradeLiveQuestionResponse(q, base.response);
+        base.isCorrect = graded.isCorrect;
+        base.awardedPoints = graded.awardedPoints;
+        computedScore += graded.awardedPoints;
+      }
+      participantResponses[qId] = base;
+    }
+    keyedResponses[item.id] = participantResponses;
     Object.entries(responses).forEach(([index, response]) => {
       const answer = response?.response ?? response;
       const keys = Array.isArray(answer) ? answer : [answer];
       keys.forEach((key) => { const dist = distributions[index] || (distributions[index] = {}); dist[String(key)] = (dist[String(key)] || 0) + 1; });
     });
-    return { id: item.id, studentId: item.id, name: item.display_name, displayName: item.display_name, studentEmail: item.student_email, joinedAt: item.joined_at, leftAt: item.left_at || null, totalScore: item.total_score || 0 };
+    const totalScore = Number(item.total_score || 0) || computedScore;
+    return { id: item.id, studentId: item.id, name: item.display_name, displayName: item.display_name, studentEmail: item.student_email, joinedAt: item.joined_at, leftAt: item.left_at || null, totalScore };
   });
+  const sortedLeaderboard = [...mappedParticipants]
+    .sort((a, b) => b.totalScore - a.totalScore)
+    .map((p, index) => ({ rank: index + 1, studentId: p.studentId, displayName: p.displayName, totalScore: p.totalScore }));
   const room = {
     id: row.code, code: row.code, title: row.title, mode: row.mode, status: row.status,
     currentQuestionIdx: row.current_index || 0, currentIndex: row.current_index || 0,
@@ -176,7 +216,7 @@ function normalizeStoredRoom(row, questions = [], participants = [], host = fals
     participantsCount: Number(row.participant_count ?? mappedParticipants.length), responses: keyedResponses, distributions,
     myResponses: keyedResponses[participantId] || {}, settings: row.settings || {},
     createdAt: row.created_at, updatedAt: row.updated_at,
-    teacherName: 'Instructor', leaderboard: mappedParticipants.map((p, index) => ({ rank: index + 1, studentId: p.studentId, displayName: p.displayName, totalScore: p.totalScore })),
+    teacherName: 'Instructor', leaderboard: sortedLeaderboard,
   };
   if (!host && row.status !== 'ended' && !row.revealed_current) {
     room.questions = questions.map(({ correctAnswer, acceptedAnswers, explanation, ...q }) => q);

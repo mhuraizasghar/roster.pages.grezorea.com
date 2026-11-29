@@ -568,47 +568,91 @@ export default function LiveRoomStudentPage() {
       )}
 
       {/* Ended Session Summary */}
-      {room.status === 'ended' && (
-        <div className="space-y-5">
-          <div className="eval-card p-6 sm:p-8 text-center space-y-3">
-            <Trophy className="w-8 h-8 mx-auto" style={{ color: 'var(--eval-accent)' }} />
-            <h2 className="text-xl font-semibold">Live Session Complete</h2>
-            <p className="text-sm">
-              Final Score: <strong className="font-mono">{myParticipant?.totalScore || 0} pts</strong>
-            </p>
-            <div className="pt-2">
-              <Link to="/student" className="eval-btn-primary text-xs inline-flex">
-                <ArrowLeft className="w-3.5 h-3.5" /> Return to Student Dashboard
-              </Link>
-            </div>
-          </div>
+      {room.status === 'ended' && (() => {
+        const formatAnswer = (q, val) => {
+          if (val === undefined || val === null || val === '') return 'Not answered';
+          if (q.type === 'tf') return val === true || val === 'true' ? 'True' : 'False';
+          if (Array.isArray(q.options) && q.options.length > 0) {
+            if (Array.isArray(val)) return val.map((i) => q.options[Number(i)] ?? i).join(', ');
+            const idx = Number(val);
+            return Number.isInteger(idx) && q.options[idx] !== undefined ? q.options[idx] : String(val);
+          }
+          return String(val);
+        };
+        const maxScore = (room.questions || []).reduce((sum, q) => sum + Number(q.points || 1), 0);
+        const computedEarned = (room.questions || []).reduce((sum, q) => sum + Number(myResponses[q.id]?.awardedPoints || 0), 0);
+        const finalScore = Number(myParticipant?.totalScore || 0) || computedEarned;
+        const percent = maxScore ? Math.round((finalScore / maxScore) * 100) : 0;
 
-          {/* Question Review */}
-          <div className="eval-card p-5 space-y-4">
-            <h3 className="text-sm font-semibold">Session Question Review</h3>
-            <div className="space-y-3">
-              {(room.questions || []).map((q, idx) => {
-                const mine = myResponses[q.id];
-                return (
-                  <div key={q.id} className="p-4 rounded-lg border space-y-1.5 text-xs" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold">
-                        Q{idx + 1}. {q.prompt}
-                      </span>
-                      <span className={mine?.isCorrect ? 'eval-badge eval-badge-pass shrink-0' : 'eval-badge eval-badge-fail shrink-0'}>
-                        {mine?.awardedPoints ?? 0} pts
-                      </span>
+        return (
+          <div className="space-y-5">
+            <div className="eval-card p-6 sm:p-8 text-center space-y-3">
+              <Trophy className="w-8 h-8 mx-auto" style={{ color: 'var(--eval-accent)' }} />
+              <h2 className="text-xl font-semibold">Live Session Complete</h2>
+              <p className="text-sm">
+                Final Score: <strong className="font-mono">{finalScore} / {maxScore} pts</strong>{' '}
+                <span className="text-xs font-mono" style={{ color: 'var(--eval-muted)' }}>({percent}%)</span>
+              </p>
+              <div className="pt-2">
+                <Link to="/student" className="eval-btn-primary text-xs inline-flex">
+                  <ArrowLeft className="w-3.5 h-3.5" /> Return to Student Dashboard
+                </Link>
+              </div>
+            </div>
+
+            {/* Question Review */}
+            <div className="eval-card p-5 space-y-4">
+              <h3 className="text-sm font-semibold">Session Question Review</h3>
+              <div className="space-y-3">
+                {(room.questions || []).map((q, idx) => {
+                  const mine = myResponses[q.id];
+                  const answered = mine !== undefined && mine?.response !== undefined && mine?.response !== null && mine?.response !== '';
+                  const correctDisplay = q.type === 'short_answer'
+                    ? (q.acceptedAnswers?.length ? q.acceptedAnswers.join(' / ') : formatAnswer(q, q.correctAnswer))
+                    : formatAnswer(q, q.correctAnswer);
+                  return (
+                    <div key={q.id} className="p-4 rounded-lg border space-y-2 text-xs" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold">
+                          Q{idx + 1}. {q.prompt}
+                        </span>
+                        <span
+                          className={
+                            !answered
+                              ? 'eval-badge eval-badge-neutral shrink-0'
+                              : mine?.isCorrect
+                                ? 'eval-badge eval-badge-pass shrink-0'
+                                : 'eval-badge eval-badge-fail shrink-0'
+                          }
+                        >
+                          {!answered
+                            ? 'Not answered'
+                            : mine?.isCorrect
+                              ? `+${mine?.awardedPoints ?? Number(q.points || 1)} pts`
+                              : '0 pts'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
+                        <span>
+                          Your answer: <strong style={{ color: 'var(--eval-ink)' }}>{answered ? formatAnswer(q, mine.response) : '—'}</strong>
+                        </span>
+                        {q.correctAnswer !== undefined && q.correctAnswer !== null && (
+                          <span>
+                            Correct answer: <strong style={{ color: 'var(--status-pass)' }}>{correctDisplay}</strong>
+                          </span>
+                        )}
+                      </div>
+                      {q.explanation && (
+                        <p className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{q.explanation}</p>
+                      )}
                     </div>
-                    {q.explanation && (
-                      <p style={{ color: 'var(--eval-muted)' }}>{q.explanation}</p>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

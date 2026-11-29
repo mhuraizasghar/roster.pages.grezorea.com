@@ -144,16 +144,20 @@ export default function LiveRoomHostPage() {
   const dist = (room.distributions || {})[room.currentQuestionIdx] || {};
   const totalResponsesForQ = Object.values(dist).reduce((s, c) => s + Number(c || 0), 0);
   const activeStudentsByIdentity = new Map();
-  for (const participant of (room.participants || []).filter((item) => !item.leftAt)) {
+  for (const participant of room.participants || []) {
+    if (participant.leftAt && room.status !== 'ended') continue;
     const identity = participant.studentEmail
       ? `email:${participant.studentEmail.toLowerCase()}`
       : `guest:${String(participant.displayName || participant.name || '').trim().toLowerCase()}`;
-    activeStudentsByIdentity.set(identity, participant);
+    const prev = activeStudentsByIdentity.get(identity);
+    if (!prev || Number(participant.totalScore || 0) >= Number(prev.totalScore || 0)) {
+      activeStudentsByIdentity.set(identity, participant);
+    }
   }
   const activeStudents = [...activeStudentsByIdentity.values()];
   const activeIds = new Set(activeStudents.map((participant) => participant.studentId));
   const visibleLeaderboard = (room.leaderboard || [])
-    .filter((entry) => room.status === 'ended' || activeIds.has(entry.studentId))
+    .filter((entry) => activeIds.has(entry.studentId))
     .slice(0, 10)
     .map((entry, index) => ({ ...entry, rank: index + 1 }));
 
