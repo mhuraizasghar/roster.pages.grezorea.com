@@ -64,7 +64,7 @@ export default function TeacherWorkspacePage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tabParam = searchParams.get('tab');
-  const validTabIds = new Set(TABS.map((t) => t.id));
+  const validTabIds = new Set([...TABS.map((t) => t.id), 'profile']);
   const activeTab = validTabIds.has(tabParam) ? tabParam : 'library';
 
   const folderParam = searchParams.get('folder') || null;
@@ -98,7 +98,6 @@ export default function TeacherWorkspacePage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [teacherProfile, setTeacherProfile] = useState(() => readStoredTeacherProfile(user));
-  const [showProfileDrawer, setShowProfileDrawer] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [library, setLibrary] = useState({
@@ -176,7 +175,6 @@ export default function TeacherWorkspacePage() {
             .catch(() => null);
         }
       }
-      setShowProfileDrawer(false);
       showToast('Teacher profile saved.');
     } catch (err) {
       showToast(err.message || 'Could not save teacher profile.', 'error');
@@ -357,11 +355,14 @@ export default function TeacherWorkspacePage() {
         <button
           type="button"
           onClick={() => {
-            setShowProfileDrawer(true);
+            setEditingQuiz(null);
+            setActiveTab('profile');
             setMobileSidebarOpen(false);
           }}
-          title="Open Teacher Profile"
-          className={`flex w-full items-center ${isCollapsed ? 'justify-center px-1' : 'gap-2.5 px-2'} py-2 rounded-md text-left transition-colors hover:bg-[var(--eval-surface-muted)]`}
+          title="Teacher Profile"
+          className={`flex w-full items-center ${isCollapsed ? 'justify-center px-1' : 'gap-2.5 px-2'} py-2 rounded-md text-left transition-colors ${
+            activeTab === 'profile' ? 'bg-[var(--eval-surface-muted)] font-semibold' : 'hover:bg-[var(--eval-surface-muted)]'
+          }`}
         >
           {renderAvatar()}
           {!isCollapsed && (
@@ -513,6 +514,96 @@ export default function TeacherWorkspacePage() {
                   }}
                 />
               )}
+
+              {activeTab === 'profile' && (
+                <section aria-labelledby="teacher-profile-title" className="eval-card p-5 sm:p-6 space-y-5 max-w-3xl">
+                  <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b" style={{ borderColor: 'var(--eval-border)' }}>
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      {renderAvatar('h-12 w-12 text-base')}
+                      <div className="min-w-0">
+                        <h2 id="teacher-profile-title" className="text-base font-semibold truncate">
+                          {displayTeacherName}
+                        </h2>
+                        <p className="text-xs truncate" style={{ color: 'var(--eval-muted)' }}>
+                          {user?.email || 'Instructor'} · Shared with students when you invite them to Roster.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleSaveProfile} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <label className="block text-xs font-medium">
+                        Email Address <span style={{ color: 'var(--eval-muted)' }}>(read-only)</span>
+                        <input
+                          type="email"
+                          className="eval-input mt-1 w-full text-xs opacity-70 cursor-not-allowed"
+                          value={user?.email || ''}
+                          disabled
+                          readOnly
+                        />
+                      </label>
+
+                      <label className="block text-xs font-medium">
+                        Full Name
+                        <input
+                          className="eval-input mt-1 w-full text-xs"
+                          value={teacherProfile.displayName}
+                          onChange={(e) => setTeacherProfile({ ...teacherProfile, displayName: e.target.value })}
+                          required
+                        />
+                      </label>
+
+                      <label className="block text-xs font-medium">
+                        Designation
+                        <input
+                          className="eval-input mt-1 w-full text-xs"
+                          value={teacherProfile.designation}
+                          onChange={(e) => setTeacherProfile({ ...teacherProfile, designation: e.target.value })}
+                          placeholder="e.g. Assistant Professor"
+                        />
+                      </label>
+
+                      <label className="block text-xs font-medium">
+                        Institution
+                        <input
+                          className="eval-input mt-1 w-full text-xs"
+                          value={teacherProfile.institutionName}
+                          onChange={(e) => setTeacherProfile({ ...teacherProfile, institutionName: e.target.value })}
+                          placeholder="e.g. Grezorea University"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block text-xs font-medium">
+                      Subjects Taught
+                      <input
+                        className="eval-input mt-1 w-full text-xs"
+                        value={teacherProfile.subjects}
+                        onChange={(e) => setTeacherProfile({ ...teacherProfile, subjects: e.target.value })}
+                        placeholder="e.g. Data Structures, Algorithms, DBMS"
+                      />
+                    </label>
+
+                    <label className="block text-xs font-medium">
+                      Info for Students <span style={{ color: 'var(--eval-muted)' }}>(optional)</span>
+                      <textarea
+                        className="eval-input mt-1 w-full text-xs"
+                        rows={4}
+                        value={teacherProfile.bio}
+                        onChange={(e) => setTeacherProfile({ ...teacherProfile, bio: e.target.value })}
+                        placeholder="Course instructions, office hours, or welcome note"
+                      />
+                    </label>
+
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button type="submit" disabled={savingProfile} className="eval-btn-primary h-9 px-4 py-1.5 text-xs">
+                        {savingProfile ? 'Saving…' : 'Save Profile'}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              )}
             </>
           )}
         </div>
@@ -527,114 +618,6 @@ export default function TeacherWorkspacePage() {
           onClose={() => setAssigningQuiz(null)}
           onAssigned={() => loadAssignments()}
         />
-      )}
-
-      {/* Right-Side Teacher Profile Drawer */}
-      {showProfileDrawer && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/40"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setShowProfileDrawer(false);
-          }}
-        >
-          <form
-            onSubmit={handleSaveProfile}
-            className="w-full max-w-md h-full overflow-y-auto border-l bg-[var(--eval-bg)] p-6 shadow-xl flex flex-col justify-between gap-6"
-            style={{ borderColor: 'var(--eval-border-strong)' }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="teacher-profile-title"
-          >
-            <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  {renderAvatar('h-10 w-10 text-sm')}
-                  <div>
-                    <h3 id="teacher-profile-title" className="text-sm font-semibold">Teacher Profile</h3>
-                    <p className="mt-0.5 text-xs" style={{ color: 'var(--eval-muted)' }}>
-                      Shared with students when you invite them to Roster.
-                    </p>
-                  </div>
-                </div>
-                <button type="button" onClick={() => setShowProfileDrawer(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0">
-                  ×
-                </button>
-              </div>
-
-              <label className="block text-xs font-medium">
-                Email Address <span style={{ color: 'var(--eval-muted)' }}>(read-only)</span>
-                <input
-                  type="email"
-                  className="eval-input mt-1 w-full text-xs opacity-70 cursor-not-allowed"
-                  value={user?.email || ''}
-                  disabled
-                  readOnly
-                />
-              </label>
-
-              <label className="block text-xs font-medium">
-                Full Name
-                <input
-                  className="eval-input mt-1 w-full text-xs"
-                  value={teacherProfile.displayName}
-                  onChange={(e) => setTeacherProfile({ ...teacherProfile, displayName: e.target.value })}
-                  required
-                />
-              </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block text-xs font-medium">
-                  Designation
-                  <input
-                    className="eval-input mt-1 w-full text-xs"
-                    value={teacherProfile.designation}
-                    onChange={(e) => setTeacherProfile({ ...teacherProfile, designation: e.target.value })}
-                    placeholder="e.g. Assistant Professor"
-                  />
-                </label>
-                <label className="block text-xs font-medium">
-                  Institution
-                  <input
-                    className="eval-input mt-1 w-full text-xs"
-                    value={teacherProfile.institutionName}
-                    onChange={(e) => setTeacherProfile({ ...teacherProfile, institutionName: e.target.value })}
-                    placeholder="e.g. Grezorea University"
-                  />
-                </label>
-              </div>
-
-              <label className="block text-xs font-medium">
-                Subjects Taught
-                <input
-                  className="eval-input mt-1 w-full text-xs"
-                  value={teacherProfile.subjects}
-                  onChange={(e) => setTeacherProfile({ ...teacherProfile, subjects: e.target.value })}
-                  placeholder="e.g. Data Structures, Algorithms, DBMS"
-                />
-              </label>
-
-              <label className="block text-xs font-medium">
-                Info for Students <span style={{ color: 'var(--eval-muted)' }}>(optional)</span>
-                <textarea
-                  className="eval-input mt-1 w-full text-xs"
-                  rows={3}
-                  value={teacherProfile.bio}
-                  onChange={(e) => setTeacherProfile({ ...teacherProfile, bio: e.target.value })}
-                  placeholder="Course instructions, office hours, or welcome note"
-                />
-              </label>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-3 border-t" style={{ borderColor: 'var(--eval-border)' }}>
-              <button type="button" onClick={() => setShowProfileDrawer(false)} className="eval-btn-secondary h-9 py-1.5 text-xs">
-                Cancel
-              </button>
-              <button type="submit" disabled={savingProfile} className="eval-btn-primary h-9 py-1.5 text-xs">
-                Save Profile
-              </button>
-            </div>
-          </form>
-        </div>
       )}
     </div>
   );

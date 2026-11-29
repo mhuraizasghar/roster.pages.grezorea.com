@@ -28,7 +28,7 @@ function escapeHtml(value) {
 
 function resolveResendConfig() {
   const apiKey = String(process.env.RESEND_API_KEY || process.env.VITE_RESEND_API_KEY || '').trim();
-  const fromEmail = String(process.env.RESEND_EMAIL || process.env.VITE_RESEND_EMAIL || 'noreply@pages.grezorea.com').trim();
+  const fromEmail = String(process.env.RESEND_EMAIL || process.env.VITE_RESEND_EMAIL || 'pages@grezorea.com').trim();
   const appUrl = String(process.env.PUBLIC_APP_URL || 'https://roster.pages.grezorea.com').replace(/\/+$/, '');
   const isConfigured = Boolean(apiKey) && !apiKey.includes('[YOUR-');
   return { apiKey, fromEmail, from: `Roster <${fromEmail}>`, appUrl, isConfigured };
