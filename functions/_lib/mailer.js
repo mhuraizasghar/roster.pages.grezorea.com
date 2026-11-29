@@ -220,6 +220,111 @@ export function buildTemplateEmail({ template, data = {}, appUrl = 'https://rost
     };
   }
 
+  if (template === 'workspace-transfer-sender-otp') {
+    const code = String(data.code || '').trim();
+    const toEmail = String(data.toEmail || '').trim();
+    const fromName = String(data.fromName || 'Instructor').trim();
+    return {
+      subject: `${code} — Authorize Roster workspace transfer`,
+      html: renderEmailLayout({
+        appUrl,
+        eyebrow: 'Workspace Transfer Authorization',
+        heading: 'Authorize your workspace transfer',
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;">Hello ${escapeHtml(fromName)},</p>
+          <p style="margin:0 0 12px 0;">You requested to transfer full ownership of your Roster workspace (library, quizzes, students, groups, assignments, and live rooms) to <strong>${escapeHtml(toEmail)}</strong>.</p>
+          <p style="margin:0 0 8px 0;">Enter this 6-digit authorization OTP in <strong>Settings → Team &amp; Transfer</strong>:</p>
+          <div style="margin:16px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:0;">
+            ${escapeHtml(code)}
+          </div>
+          <p style="margin:0;font-size:12px;color:#5e503f;">Both you and ${escapeHtml(toEmail)} must verify your respective codes before ownership moves. Expires in 24 hours.</p>
+        `,
+        footerNote: 'If you did not initiate this transfer, cancel it immediately from your Roster Settings.',
+      }),
+      text: `Authorize your Roster workspace transfer to ${toEmail}.\nYour authorization OTP: ${code}\n`,
+    };
+  }
+
+  if (template === 'workspace-transfer-recipient-invite') {
+    const code = String(data.code || '').trim();
+    const fromName = String(data.fromName || 'An Instructor').trim();
+    const fromEmail = String(data.fromEmail || '').trim();
+    const transferId = String(data.transferId || '').trim();
+    const acceptUrl = `${appUrl}/teacher?tab=settings${transferId ? `&transfer=${encodeURIComponent(transferId)}` : ''}`;
+    return {
+      subject: `${fromName} wants to transfer a Roster workspace to you`,
+      html: renderEmailLayout({
+        appUrl,
+        eyebrow: 'Workspace Transfer Request',
+        heading: 'Accept Roster workspace ownership',
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;"><strong>${escapeHtml(fromName)}</strong> (${escapeHtml(fromEmail)}) has initiated a full Roster workspace transfer to your teacher account.</p>
+          <p style="margin:0 0 8px 0;">Sign in to your Roster Teacher Workspace, open <strong>Settings → Team &amp; Transfer</strong>, and enter this acceptance OTP:</p>
+          <div style="margin:16px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:0;">
+            ${escapeHtml(code)}
+          </div>
+          <div style="margin:22px 0;">
+            <a href="${escapeHtml(acceptUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:12px 22px;border-radius:0;">
+              Review &amp; Accept Transfer
+            </a>
+          </div>
+        `,
+        footerNote: 'Transfer completes only after both the sender and you verify your cross-OTPs.',
+      }),
+      text: `${fromName} (${fromEmail}) wants to transfer a Roster workspace to you.\nAcceptance OTP: ${code}\nReview at: ${acceptUrl}\n`,
+    };
+  }
+
+  if (template === 'workspace-transfer-complete') {
+    const statusLabel = String(data.status || 'completed').trim();
+    const fromEmail = String(data.fromEmail || '').trim();
+    const toEmail = String(data.toEmail || '').trim();
+    const workspaceUrl = `${appUrl}/teacher`;
+    return {
+      subject: `Roster workspace transfer ${statusLabel}`,
+      html: renderEmailLayout({
+        appUrl,
+        eyebrow: 'Workspace Transfer Update',
+        heading: `Workspace transfer ${statusLabel}`,
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;">The Roster workspace transfer from <strong>${escapeHtml(fromEmail)}</strong> to <strong>${escapeHtml(toEmail)}</strong> is now <strong>${escapeHtml(statusLabel)}</strong>.</p>
+          <div style="margin:22px 0;">
+            <a href="${escapeHtml(workspaceUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:12px 22px;border-radius:0;">
+              Open Teacher Workspace
+            </a>
+          </div>
+        `,
+        footerNote: 'You received this notification because your account is part of this Roster workspace transfer.',
+      }),
+      text: `Roster workspace transfer from ${fromEmail} to ${toEmail} is now ${statusLabel}.\nOpen: ${workspaceUrl}\n`,
+    };
+  }
+
+  if (template === 'workspace-collaborator-added') {
+    const ownerName = String(data.ownerName || 'An Instructor').trim();
+    const ownerEmail = String(data.ownerEmail || '').trim();
+    const role = String(data.role || 'editor').trim();
+    const workspaceUrl = `${appUrl}/teacher?tab=settings`;
+    return {
+      subject: `${ownerName} added you as a collaborator on Roster`,
+      html: renderEmailLayout({
+        appUrl,
+        eyebrow: 'Team Collaboration',
+        heading: 'You were added to a Roster workspace team',
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;"><strong>${escapeHtml(ownerName)}</strong> (${escapeHtml(ownerEmail)}) added you as a <strong>${escapeHtml(role)}</strong> collaborator on their Roster workspace.</p>
+          <div style="margin:22px 0;">
+            <a href="${escapeHtml(workspaceUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:12px 22px;border-radius:0;">
+              Open Workspace Settings
+            </a>
+          </div>
+        `,
+        footerNote: 'You received this invitation from Roster Classroom Assessment Platform.',
+      }),
+      text: `${ownerName} (${ownerEmail}) added you as a ${role} collaborator on Roster.\nOpen: ${workspaceUrl}\n`,
+    };
+  }
+
   return null;
 }
 

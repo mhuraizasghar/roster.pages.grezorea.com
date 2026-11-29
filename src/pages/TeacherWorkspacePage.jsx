@@ -6,7 +6,7 @@ import {
   FolderTree,
   Menu,
   Radio,
-  UserCog,
+  Settings,
   Users,
   Trash2,
   X,
@@ -24,6 +24,7 @@ import GroupManagementPanel from '../components/teacher/GroupManagementPanel';
 import AssignmentPanel, { AssignQuizModal } from '../components/teacher/AssignmentPanel';
 import RoomsPanel from '../components/teacher/RoomsPanel';
 import ReportsPanel from '../components/teacher/ReportsPanel';
+import SettingsPanel from '../components/teacher/SettingsPanel';
 
 const TABS = [
   { id: 'library', label: 'Library', icon: FolderTree },
@@ -63,8 +64,9 @@ export default function TeacherWorkspacePage() {
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const tabParam = searchParams.get('tab');
-  const validTabIds = new Set([...TABS.map((t) => t.id), 'profile']);
+  const rawTabParam = searchParams.get('tab');
+  const tabParam = rawTabParam === 'profile' ? 'settings' : rawTabParam;
+  const validTabIds = new Set([...TABS.map((t) => t.id), 'settings']);
   const activeTab = validTabIds.has(tabParam) ? tabParam : 'library';
 
   const folderParam = searchParams.get('folder') || null;
@@ -72,6 +74,7 @@ export default function TeacherWorkspacePage() {
   const groupParam = searchParams.get('group') || null;
   const reportTypeParam = searchParams.get('reportType');
   const reportIdParam = searchParams.get('reportId');
+  const transferParam = searchParams.get('transfer') || null;
 
   const updateUrlParams = useCallback((updates = {}) => {
     setSearchParams((prev) => {
@@ -90,6 +93,7 @@ export default function TeacherWorkspacePage() {
       ...(nextTab !== 'library' ? { folder: null, quiz: null } : {}),
       ...(nextTab !== 'groups' ? { group: null } : {}),
       ...(nextTab !== 'reports' ? { reportType: null, reportId: null } : {}),
+      ...(nextTab !== 'settings' ? { transfer: null } : {}),
       ...extraParams,
     });
   }, [updateUrlParams]);
@@ -365,12 +369,12 @@ export default function TeacherWorkspacePage() {
           type="button"
           onClick={() => {
             setEditingQuiz(null);
-            setActiveTab('profile');
+            setActiveTab('settings');
             setMobileSidebarOpen(false);
           }}
-          title="Teacher Profile"
+          title="Account & Settings"
           className={`flex w-full items-center ${isCollapsed ? 'justify-center px-1' : 'gap-2.5 px-2'} py-2 rounded-md text-left transition-colors ${
-            activeTab === 'profile' ? 'bg-[var(--eval-surface-muted)] font-semibold' : 'hover:bg-[var(--eval-surface-muted)]'
+            activeTab === 'settings' ? 'bg-[var(--eval-surface-muted)] font-semibold' : 'hover:bg-[var(--eval-surface-muted)]'
           }`}
         >
           {renderAvatar()}
@@ -380,11 +384,11 @@ export default function TeacherWorkspacePage() {
                 {displayTeacherName}
               </div>
               <div className="truncate text-[10px]" style={{ color: 'var(--eval-muted)' }}>
-                {teacherProfile.designation || 'Edit Teacher Profile'}
+                {teacherProfile.designation || 'Account & Settings'}
               </div>
             </div>
           )}
-          {!isCollapsed && <UserCog className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--eval-muted)' }} />}
+          {!isCollapsed && <Settings className="h-4 w-4 shrink-0" style={{ color: 'var(--eval-muted)' }} />}
         </button>
       </div>
     </div>
@@ -527,94 +531,17 @@ export default function TeacherWorkspacePage() {
                 />
               )}
 
-              {activeTab === 'profile' && (
-                <section aria-labelledby="teacher-profile-title" className="eval-card p-5 sm:p-6 space-y-5 max-w-3xl">
-                  <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b" style={{ borderColor: 'var(--eval-border)' }}>
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      {renderAvatar('h-12 w-12 text-base')}
-                      <div className="min-w-0">
-                        <h2 id="teacher-profile-title" className="text-base font-semibold truncate">
-                          {displayTeacherName}
-                        </h2>
-                        <p className="text-xs truncate" style={{ color: 'var(--eval-muted)' }}>
-                          {user?.email || 'Instructor'} · Shared with students when you invite them to Roster.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <form onSubmit={handleSaveProfile} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <label className="block text-xs font-medium">
-                        Email Address <span style={{ color: 'var(--eval-muted)' }}>(read-only)</span>
-                        <input
-                          type="email"
-                          className="eval-input mt-1 w-full text-xs opacity-70 cursor-not-allowed"
-                          value={user?.email || ''}
-                          disabled
-                          readOnly
-                        />
-                      </label>
-
-                      <label className="block text-xs font-medium">
-                        Full Name
-                        <input
-                          className="eval-input mt-1 w-full text-xs"
-                          value={teacherProfile.displayName}
-                          onChange={(e) => setTeacherProfile({ ...teacherProfile, displayName: e.target.value })}
-                          required
-                        />
-                      </label>
-
-                      <label className="block text-xs font-medium">
-                        Designation
-                        <input
-                          className="eval-input mt-1 w-full text-xs"
-                          value={teacherProfile.designation}
-                          onChange={(e) => setTeacherProfile({ ...teacherProfile, designation: e.target.value })}
-                          placeholder="e.g. Assistant Professor"
-                        />
-                      </label>
-
-                      <label className="block text-xs font-medium">
-                        Institution
-                        <input
-                          className="eval-input mt-1 w-full text-xs"
-                          value={teacherProfile.institutionName}
-                          onChange={(e) => setTeacherProfile({ ...teacherProfile, institutionName: e.target.value })}
-                          placeholder="e.g. Grezorea University"
-                        />
-                      </label>
-                    </div>
-
-                    <label className="block text-xs font-medium">
-                      Subjects Taught
-                      <input
-                        className="eval-input mt-1 w-full text-xs"
-                        value={teacherProfile.subjects}
-                        onChange={(e) => setTeacherProfile({ ...teacherProfile, subjects: e.target.value })}
-                        placeholder="e.g. Data Structures, Algorithms, DBMS"
-                      />
-                    </label>
-
-                    <label className="block text-xs font-medium">
-                      Info for Students <span style={{ color: 'var(--eval-muted)' }}>(optional)</span>
-                      <textarea
-                        className="eval-input mt-1 w-full text-xs"
-                        rows={4}
-                        value={teacherProfile.bio}
-                        onChange={(e) => setTeacherProfile({ ...teacherProfile, bio: e.target.value })}
-                        placeholder="Course instructions, office hours, or welcome note"
-                      />
-                    </label>
-
-                    <div className="flex justify-end gap-2 pt-2">
-                      <button type="submit" disabled={savingProfile} className="eval-btn-primary h-9 px-4 py-1.5 text-xs">
-                        {savingProfile ? 'Saving…' : 'Save Profile'}
-                      </button>
-                    </div>
-                  </form>
-                </section>
+              {activeTab === 'settings' && (
+                <SettingsPanel
+                  user={user}
+                  teacherProfile={teacherProfile}
+                  setTeacherProfile={setTeacherProfile}
+                  onSaveProfile={handleSaveProfile}
+                  savingProfile={savingProfile}
+                  renderAvatar={renderAvatar}
+                  highlightTransferId={transferParam}
+                  onWorkspaceTransferred={loadAll}
+                />
               )}
             </>
           )}
