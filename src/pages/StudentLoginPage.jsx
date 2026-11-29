@@ -8,7 +8,9 @@ import { beginGoogleSignIn } from '../lib/googleAuth';
 import GoogleAuthButton from '../components/auth/GoogleAuthButton';
 
 export default function StudentLoginPage() {
-  const [email, setEmail] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isInviteFlow = searchParams.get('invite') === '1';
+  const [email, setEmail] = useState(() => searchParams.get('email') || '');
   const [otpCode, setOtpCode] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -16,7 +18,6 @@ export default function StudentLoginPage() {
   const [busy, setBusy] = useState(false);
 
   const emailInputRef = useRef(null);
-  const [searchParams, setSearchParams] = useSearchParams();
   const [errorInfo, setErrorInfo] = useState(() => {
     const googleError = searchParams.get('google_error');
     return googleError ? { message: googleError } : null;
@@ -98,11 +99,27 @@ export default function StudentLoginPage() {
           <div className="text-[11px] font-semibold uppercase tracking-widest" style={{ color: 'var(--eval-accent)' }}>
             Student Portal
           </div>
-          <h1 className="text-2xl font-semibold">Student Sign In</h1>
+          <h1 className="text-2xl font-semibold">{isInviteFlow ? 'Accept Workspace Invitation' : 'Student Sign In'}</h1>
           <p className="text-xs leading-relaxed" style={{ color: 'var(--eval-muted)' }}>
-            Sign in with your Google account or verified email. Instructor assignments and grades appear here when they are shared with your account.
+            {isInviteFlow
+              ? 'Sign in with your Google account or verified email code below to accept your invitation and verify your student account.'
+              : 'Sign in with your Google account or verified email. Instructor assignments and grades appear here when they are shared with your account.'}
           </p>
         </div>
+
+        {isInviteFlow && !errorInfo && (
+          <div
+            className="p-3 rounded-lg border text-xs flex items-start gap-2"
+            style={{
+              backgroundColor: 'var(--eval-surface-muted)',
+              borderColor: 'var(--eval-border-strong)',
+              color: 'var(--eval-ink)',
+            }}
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--eval-accent)' }} strokeWidth={1.75} />
+            <span>Completing sign-in will automatically accept your roster invitation and mark your account as Verified.</span>
+          </div>
+        )}
 
 
         {errorInfo && (

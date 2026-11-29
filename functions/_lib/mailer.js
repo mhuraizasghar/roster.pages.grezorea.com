@@ -126,7 +126,8 @@ export function buildTemplateEmail({ template, data = {}, appUrl = 'https://rost
     const institution = String(data.institution || '').trim();
     const bio = String(data.bio || '').trim();
     const groupName = String(data.groupName || '').trim();
-    const loginUrl = `${appUrl}/student/login`;
+    const studentEmail = String(data.studentEmail || '').trim();
+    const loginUrl = `${appUrl}/student/login?invite=1${studentEmail ? `&email=${encodeURIComponent(studentEmail)}` : ''}`;
     const metaParts = [designation, institution].filter(Boolean).join(', ');
     return {
       subject: `${teacherName} added you to Roster`,

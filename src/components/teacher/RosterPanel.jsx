@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Search, Trash2, Upload, UserPlus, Check, Edit2, X, Mail, LoaderCircle, Eye, EyeOff } from 'lucide-react';
+import { Download, Search, Trash2, Upload, UserPlus, Check, Edit2, X, Mail, LoaderCircle, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useToast } from '../Toast';
 import ActionMenu from '../ActionMenu';
@@ -315,7 +315,7 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
                       : { color: 'var(--eval-muted)' }
                   }
                 >
-                  {st === 'pending' ? 'invited' : st}
+                  {st === 'pending' ? 'Invited' : st === 'active' ? 'Verified' : 'All'}
                 </button>
               ))}
             </div>
@@ -429,8 +429,15 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
                       {entry.groupId && !groupMap.has(entry.groupId) ? '' : null}
                     </td>
                     <td className="py-2.5 px-4">
-                      <span className={entry.status === 'active' ? 'eval-badge eval-badge-pass' : 'eval-badge eval-badge-warn'}>
-                        {entry.status === 'active' ? 'Active' : 'Invited'}
+                      <span className={`${entry.status === 'active' ? 'eval-badge eval-badge-pass' : 'eval-badge eval-badge-warn'} inline-flex items-center gap-1`}>
+                        {entry.status === 'active' ? (
+                          <>
+                            <ShieldCheck className="w-3 h-3" />
+                            Verified
+                          </>
+                        ) : (
+                          'Invited'
+                        )}
                       </span>
                     </td>
                     <td className="py-2.5 px-4 text-right">

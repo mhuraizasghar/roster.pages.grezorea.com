@@ -164,7 +164,7 @@ export function createMailer(options = {}) {
     send,
 
     sendStudentInvitation({ to, studentName, teacherName, designation, subjects, institution, bio, groupName }) {
-      const loginUrl = `${cfg.appUrl}/student/login`;
+      const loginUrl = `${cfg.appUrl}/student/login?invite=1${to ? `&email=${encodeURIComponent(to)}` : ''}`;
       const metaParts = [designation, institution].filter(Boolean).join(', ');
       const html = renderEmailLayout({
         appUrl: cfg.appUrl,

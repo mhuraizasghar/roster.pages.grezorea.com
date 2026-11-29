@@ -24,6 +24,31 @@ async function fetchStudentProfile(env, email) {
   }
 }
 
+async function activateStudentRosterEntries(env, email, studentUserId) {
+  const supabaseUrl = String(env.SUPABASE_URL || env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) return;
+  try {
+    const patchBody = { status: 'active', updated_at: new Date().toISOString() };
+    if (studentUserId) patchBody.student_user_id = studentUserId;
+    await fetch(
+      `${supabaseUrl}/rest/v1/roster_entries?student_email=ilike.${encodeURIComponent(email)}&status=neq.active`,
+      {
+        method: 'PATCH',
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify(patchBody),
+      },
+    );
+  } catch {
+    // Non-fatal: dashboard load also runs roster_activate_student_links RPC
+  }
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   const headers = corsHeaders(request, 'POST, OPTIONS');
@@ -64,6 +89,8 @@ export async function onRequest(context) {
         error: 'This email belongs to a Teacher account. Please use the Teacher Portal.',
       }, { status: 403, headers });
     }
+
+    await activateStudentRosterEntries(env, email, profile?.id || null);
 
     const fallbackId = `s_${(await sha256Hex(email)).slice(0, 12)}`;
     const user = {

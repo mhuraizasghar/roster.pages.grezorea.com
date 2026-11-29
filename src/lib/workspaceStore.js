@@ -57,6 +57,7 @@ async function sendStudentInvitationEmail({ to, studentName, groupName, profile 
       to,
       template: 'student-invitation',
       data: {
+        studentEmail: to,
         studentName: studentName || 'Student',
         groupName: groupName || '',
         ...meta,
@@ -780,13 +781,20 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       if (profile.role !== 'student') throw new Error('Sign in to the student account to view this dashboard.');
       const email = String(profile.email || '').toLowerCase();
       const [rosterResult, assignmentResult, attemptResult, participantResult] = await Promise.all([
-        supabase.from('roster_entries').select('teacher_id,group_id').ilike('student_email', email),
+        supabase.from('roster_entries').select('teacher_id,group_id,status').ilike('student_email', email),
         supabase.from('assignments').select('*').order('created_at', { ascending: false }).limit(200),
         supabase.from('attempts').select('id,assignment_id,status,started_at,submitted_at,score,max_score,percent').eq('student_id', profile.id).order('started_at', { ascending: false }).limit(200),
         supabase.from('roster_live_participants').select('id,room_code,total_score,joined_at').eq('student_id', profile.id).order('joined_at', { ascending: false }).limit(100),
       ]);
       for (const result of [rosterResult, assignmentResult, attemptResult, participantResult]) if (result.error) throw result.error;
       const rosterRows = rosterResult.data || [];
+      if (rosterRows.some((row) => row.status !== 'active')) {
+        try {
+          await supabase.rpc('roster_activate_student_links');
+        } catch {
+          // Non-fatal if RPC is unavailable
+        }
+      }
       const rosterTeacherIds = new Set(rosterRows.map((row) => row.teacher_id));
       const groupIds = new Set(rosterRows.map((row) => row.group_id).filter(Boolean));
       const assignedRows = (assignmentResult.data || []).filter((row) => {
