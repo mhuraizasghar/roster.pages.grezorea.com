@@ -59,7 +59,7 @@ export default function Navbar() {
       className={`sticky top-0 z-40 transition-all duration-200 ${filled ? 'backdrop-blur-md' : ''}`}
       style={{
         backgroundColor: filled
-          ? 'color-mix(in srgb, var(--eval-surface) 92%, transparent)'
+          ? 'color-mix(in srgb, var(--eval-bg) 92%, transparent)'
           : 'transparent',
         borderColor: filled ? 'var(--eval-border)' : 'transparent',
         boxShadow: platformOpen ? '0 4px 16px rgba(20, 16, 14, 0.06)' : 'none',
@@ -224,7 +224,7 @@ export default function Navbar() {
         <div
           className="md:hidden border-t px-4 py-4 space-y-3"
           style={{
-            backgroundColor: 'var(--eval-surface)',
+            backgroundColor: 'var(--eval-bg)',
             borderColor: 'var(--eval-border)',
           }}
         >
