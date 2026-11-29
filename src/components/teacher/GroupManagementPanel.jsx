@@ -494,40 +494,25 @@ export default function GroupManagementPanel({
 
   return (
     <section className="space-y-4">
-      {/* Compact Library-style Header & Controls */}
-      <div className="eval-card p-2 sm:p-3 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold inline-flex items-center gap-1.5">
-              <Users className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
-              Groups &amp; Sections
-            </h2>
-            <p className="mt-0.5 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
-              Organize students into groups and nested subgroups. Drag to reorder or drop into a group.
-            </p>
-          </div>
-          <span className="eval-badge eval-badge-neutral text-[11px]">
-            {groups.length} groups · {entries.length} students
-          </span>
-        </div>
-
+      {/* Compact single-row group controls */}
+      <div className="eval-card p-2">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <div className="relative min-w-0 flex-1">
-            <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+            <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
             <input
               type="text"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search groups or subgroups…"
               aria-label="Search groups"
-              className="eval-input w-full pl-8 py-2 text-xs"
+              className="eval-input w-full h-8 pl-8 py-1 text-xs rounded"
             />
           </div>
           <select
             value={sortBy}
             onChange={(event) => setSortBy(event.target.value)}
             aria-label="Sort groups"
-            className="eval-input py-2 text-xs lg:w-48"
+            className="eval-input h-8 py-1 text-xs rounded lg:w-44"
           >
             <option value="custom">Sort: Custom Order</option>
             <option value="name">Sort: Name</option>
@@ -536,7 +521,7 @@ export default function GroupManagementPanel({
           <ActionMenu
             label="Group actions"
             trigger={<><FolderPlus className="h-3.5 w-3.5" />Group actions<ChevronDown className="h-3.5 w-3.5" /></>}
-            triggerClassName="eval-btn-primary py-2 text-xs shrink-0"
+            triggerClassName="eval-btn-primary h-8 py-1 px-3 text-xs rounded shrink-0"
             items={[
               {
                 label: currentGroupId ? 'New subgroup' : 'Create group',

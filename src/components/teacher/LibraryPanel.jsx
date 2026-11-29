@@ -521,32 +521,42 @@ export default function LibraryPanel({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Compact, grouped library controls */}
-      <div className="eval-card p-2 sm:p-3 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold">{showTrash ? 'Trash' : 'Library'}</h2>
-            <p className="mt-0.5 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
-              {showTrash ? 'Restore removed items or permanently delete them.' : 'Create, organize, import, and export assessments.'}
-            </p>
+    <div className="space-y-4">
+      {/* Compact single-row library controls */}
+      <div className="eval-card p-2">
+        {showTrash ? (
+          <div className="flex items-center justify-between gap-2 px-1 py-0.5">
+            <h2 className="text-sm font-semibold">Trash</h2>
+            <span className="text-xs" style={{ color: 'var(--eval-muted)' }}>{trashCount} items</span>
           </div>
-          {showTrash && <span className="text-xs" style={{color:'var(--eval-muted)'}}>{trashCount} items</span>}
-        </div>
-
-        {!showTrash && (
-          <>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <div className="relative min-w-0 flex-1">
-                <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
-                <input type="text" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search library…" aria-label="Search library" className="eval-input w-full pl-8 py-2 text-xs" />
-              </div>
-              <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort library" className="eval-input py-2 text-xs lg:w-48">
-                <option value="custom">Sort: Custom Order</option>
-                <option value="name">Sort: Name</option>
-                <option value="updated">Sort: Last Updated</option>
-              </select>
-              <ActionMenu label="Library actions" trigger={<><Plus className="h-3.5 w-3.5"/>Library actions<ChevronDown className="h-3.5 w-3.5"/></>} triggerClassName="eval-btn-primary py-2 text-xs" items={[
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+              <input
+                type="text"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search library…"
+                aria-label="Search library"
+                className="eval-input w-full h-8 pl-8 py-1 text-xs rounded"
+              />
+            </div>
+            <select
+              value={sortBy}
+              onChange={(event) => setSortBy(event.target.value)}
+              aria-label="Sort library"
+              className="eval-input h-8 py-1 text-xs rounded lg:w-44"
+            >
+              <option value="custom">Sort: Custom Order</option>
+              <option value="name">Sort: Name</option>
+              <option value="updated">Sort: Last Updated</option>
+            </select>
+            <ActionMenu
+              label="Library actions"
+              trigger={<><Plus className="h-3.5 w-3.5"/>Library actions<ChevronDown className="h-3.5 w-3.5"/></>}
+              triggerClassName="eval-btn-primary h-8 py-1 px-3 text-xs rounded shrink-0"
+              items={[
                 {label:'New quiz',icon:Plus,onSelect:handleCreateQuiz},
                 {label:'Import quiz',icon:Upload,onSelect:()=>setImporting(true)},
                 {label:'Export quizzes (JSON)',icon:Download,onSelect:()=>exportQuizzes('json')},
@@ -554,9 +564,9 @@ export default function LibraryPanel({
                 {label:currentFolderId?'New / import subfolder':'New / import folders',icon:FolderPlus,onSelect:()=>{setFolderPaths('');setShowNewFolder(true)}},
                 {label:'Export folders (JSON)',icon:Download,onSelect:()=>exportFolders('json')},
                 {label:'Export folders (CSV)',icon:Download,onSelect:()=>exportFolders('csv')},
-              ]}/>
-            </div>
-          </>
+              ]}
+            />
+          </div>
         )}
       </div>
 
