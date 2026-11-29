@@ -34,7 +34,7 @@ function resolveResendConfig() {
   return { apiKey, fromEmail, from: `Roster <${fromEmail}>`, appUrl, isConfigured };
 }
 
-function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, footerNote }) {
+function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml }) {
   const logoUrl = `${appUrl}/roster-logo.png`;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -43,20 +43,20 @@ function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, footerNote }) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(heading)}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f2f4f3;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0a0908;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f2f4f3;padding:32px 16px;">
+<body style="margin:0;padding:0;background-color:#f4f1ec;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0a0908;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f1ec;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border-radius:0;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border:1px solid #e6e1d8;border-radius:6px;overflow:hidden;">
           <tr>
-            <td style="padding:24px 28px 16px 28px;background-color:#49111c;">
+            <td style="padding:20px 28px;background-color:#ffffff;border-bottom:1px solid #ece8e1;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
                   <td style="vertical-align:middle;">
-                    <img src="${escapeHtml(logoUrl)}" alt="Roster" height="28" style="height:28px;width:auto;vertical-align:middle;display:inline-block;margin-right:10px;border-radius:0;" />
-                    <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f2f4f3;vertical-align:middle;">Roster</span>
+                    <img src="${escapeHtml(logoUrl)}" alt="Roster" height="24" style="height:24px;width:auto;vertical-align:middle;display:inline-block;margin-right:8px;" />
+                    <span style="font-size:17px;font-weight:700;letter-spacing:-0.02em;color:#0a0908;vertical-align:middle;">Roster</span>
                   </td>
-                  <td align="right" style="vertical-align:middle;font-size:11px;color:#d9d0c7;letter-spacing:0.06em;text-transform:uppercase;">
+                  <td align="right" style="vertical-align:middle;font-size:11px;color:#5e503f;letter-spacing:0.05em;text-transform:uppercase;">
                     ${escapeHtml(eyebrow)}
                   </td>
                 </tr>
@@ -65,18 +65,22 @@ function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, footerNote }) {
           </tr>
           <tr>
             <td style="padding:28px;background-color:#ffffff;">
-              <h1 style="margin:0 0 14px 0;font-size:20px;line-height:1.3;font-weight:600;color:#0a0908;">${escapeHtml(heading)}</h1>
-              <div style="font-size:14px;line-height:1.65;color:#2c2623;">${bodyHtml}</div>
+              <h1 style="margin:0 0 16px 0;font-size:18px;line-height:1.35;font-weight:600;color:#0a0908;">
+                ${escapeHtml(heading)}
+              </h1>
+              <div style="font-size:14px;line-height:1.65;color:#2c2623;">
+                ${bodyHtml}
+              </div>
             </td>
           </tr>
           <tr>
-            <td style="padding:20px 28px;background-color:#f8f7f6;font-size:12px;line-height:1.6;color:#5e503f;">
-              <p style="margin:0 0 10px 0;">${escapeHtml(footerNote || 'You received this email from Roster Classroom Assessment Platform because your email is registered with an instructor workspace.')}</p>
-              <div style="font-size:11px;">
-                <a href="${escapeHtml(appUrl)}/student/login" style="color:#49111c;text-decoration:underline;margin-right:14px;">Student Portal</a>
-                <a href="${escapeHtml(appUrl)}/teacher/login" style="color:#49111c;text-decoration:underline;margin-right:14px;">Instructor Portal</a>
-                <a href="${escapeHtml(appUrl)}" style="color:#49111c;text-decoration:underline;">Roster Home</a>
-              </div>
+            <td style="padding:16px 28px;background-color:#ffffff;border-top:1px solid #ece8e1;font-size:11px;line-height:1.5;color:#5e503f;">
+              <p style="margin:0;white-space:nowrap;">
+                Roster &middot;
+                <a href="${escapeHtml(appUrl)}/student/login" style="color:#49111c;text-decoration:none;">Student Portal</a> &middot;
+                <a href="${escapeHtml(appUrl)}/teacher/login" style="color:#49111c;text-decoration:none;">Instructor Portal</a> &middot;
+                <a href="${escapeHtml(appUrl)}/support" style="color:#49111c;text-decoration:none;">Support</a>
+              </p>
             </td>
           </tr>
         </table>
@@ -98,12 +102,11 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
         heading: 'Your Roster login code',
         bodyHtml: `
           <p style="margin:0 0 14px 0;">Enter this 6-digit verification code in Roster to complete your sign-in:</p>
-          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:0;">
+          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:6px;">
             ${escapeHtml(code)}
           </div>
           <p style="margin:0;font-size:12px;color:#5e503f;">This code expires in 10 minutes. If you did not request a sign-in code, you can ignore this email.</p>
         `,
-        footerNote: 'Never share your verification code with anyone.',
       }),
       text: `Your Roster login verification code is: ${code}\nIt expires in 10 minutes.\n\nNever share this code with anyone.\n`,
     };
@@ -114,9 +117,9 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
     const designation = String(data.designation || '').trim();
     const subjects = String(data.subjects || '').trim();
     const institution = String(data.institution || '').trim();
-    const bio = String(data.bio || '').trim();
     const groupName = String(data.groupName || '').trim();
     const loginUrl = `${appUrl}/student/login`;
+    const metaParts = [designation, institution].filter(Boolean).join(', ');
     return {
       subject: `${teacherName} added you to Roster`,
       html: renderEmailLayout({
@@ -124,20 +127,13 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
         eyebrow: 'Workspace Invitation',
         heading: `You were added to ${teacherName}'s workspace`,
         bodyHtml: `
-          <p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName)},</p>
-          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName)}</strong> has added you to their Roster classroom workspace${groupName ? ` (Group: <strong>${escapeHtml(groupName)}</strong>)` : ''}.</p>
-          <div style="margin:16px 0;padding:16px;background-color:#f2f4f3;border-radius:0;">
-            <div style="font-size:13px;font-weight:700;color:#0a0908;">${escapeHtml(teacherName)}</div>
-            ${designation ? `<div style="font-size:12px;color:#5e503f;margin-top:2px;">${escapeHtml(designation)}${institution ? ` &middot; ${escapeHtml(institution)}` : ''}</div>` : (institution ? `<div style="font-size:12px;color:#5e503f;margin-top:2px;">${escapeHtml(institution)}</div>` : '')}
-            ${subjects ? `<div style="font-size:12px;color:#2c2623;margin-top:8px;"><strong>Subjects:</strong> ${escapeHtml(subjects)}</div>` : ''}
-            ${bio ? `<div style="font-size:12px;color:#5e503f;margin-top:6px;">${escapeHtml(bio)}</div>` : ''}
-          </div>
-          <p style="margin:0 0 16px 0;">Sign in to the Student Portal using your email address or Google account to view your assignments and live classrooms.</p>
-          <a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:11px 20px;border-radius:0;">Sign In to Student Portal</a>
+          <p style="margin:0 0 14px 0;">Hello ${escapeHtml(studentName)},</p>
+          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName)}</strong>${metaParts ? ` (${escapeHtml(metaParts)})` : ''} has added your email to their <a href="${escapeHtml(appUrl)}" style="color:#49111c;text-decoration:none;font-weight:500;">Roster</a> classroom workspace${groupName ? ` under the <strong>${escapeHtml(groupName)}</strong> group` : ''}${subjects ? ` for <strong>${escapeHtml(subjects)}</strong>` : ''}.</p>
+          <p style="margin:0 0 18px 0;">Use the button below to sign in to the <a href="${escapeHtml(loginUrl)}" style="color:#49111c;text-decoration:none;font-weight:500;">Student Portal</a> with your email address or Google account to view your assignments and live classroom sessions.</p>
+          <a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Student Portal</a>
         `,
-        footerNote: `You received this invitation because ${teacherName} added your email to their Roster student list.`,
       }),
-      text: `Hello ${studentName},\n\n${teacherName}${designation ? ` (${designation})` : ''} added you to their Roster workspace.${subjects ? `\nSubjects: ${subjects}` : ''}${bio ? `\nInfo: ${bio}` : ''}\n\nSign in at: ${loginUrl}\n`,
+      text: `Hello ${studentName},\n\n${teacherName}${metaParts ? ` (${metaParts})` : ''} added you to their Roster workspace.${subjects ? `\nSubjects: ${subjects}` : ''}\n\nSign in at: ${loginUrl}\n`,
     };
   }
   if (template === 'assignment-published') {
@@ -155,11 +151,9 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
         heading: title,
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName)},</p>
-          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName)}</strong> published a new assessment${subject ? ` in <strong>${escapeHtml(subject)}</strong>` : ''}: <strong>${escapeHtml(title)}</strong>.</p>
-          ${dueAt ? `<p style="margin:0 0 14px 0;font-size:13px;color:#5e503f;">Due: <strong style="color:#0a0908;">${escapeHtml(dueAt)}</strong></p>` : ''}
-          <a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:11px 20px;border-radius:0;">Open Student Portal</a>
+          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName)}</strong> published a new assessment${subject ? ` in <strong>${escapeHtml(subject)}</strong>` : ''}: <strong>${escapeHtml(title)}</strong>.${dueAt ? ` It is due on <strong>${escapeHtml(dueAt)}</strong>.` : ''} Sign in to your <a href="${escapeHtml(loginUrl)}" style="color:#49111c;text-decoration:none;font-weight:500;">Student Portal</a> to view and submit your work.</p>
+          <a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Student Portal</a>
         `,
-        footerNote: 'You received this notification because an assignment was published to your Roster group or email.',
       }),
       text: `Hello ${studentName},\n\n${teacherName} published "${title}".${dueAt ? `\nDue: ${dueAt}` : ''}\n\nSign in at: ${loginUrl}\n`,
     };
@@ -176,12 +170,11 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(displayName)},</p>
           <p style="margin:0 0 14px 0;">We received a request to reset the password for your Roster account. Enter the recovery code below on the Reset Password screen:</p>
-          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:26px;font-weight:700;letter-spacing:0.22em;color:#49111c;border-radius:0;">
+          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:26px;font-weight:700;letter-spacing:0.22em;color:#49111c;border-radius:6px;">
             ${escapeHtml(code)}
           </div>
-          <p style="margin:0;font-size:12px;color:#5e503f;">This recovery code expires in 15 minutes.</p>
+          <p style="margin:0;font-size:12px;color:#5e503f;">This recovery code expires in 15 minutes. If you did not request a password reset, your current password remains unchanged.</p>
         `,
-        footerNote: 'If you did not request a password reset, your current password remains unchanged.',
       }),
       text: `Hello ${displayName},\n\nYour Roster password recovery code is: ${code}\nIt expires in 15 minutes.\n`,
     };
@@ -198,10 +191,10 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
         heading: 'Authorize your workspace transfer',
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(fromName)},</p>
-          <p style="margin:0 0 12px 0;">You requested to transfer full ownership of your Roster workspace to <strong>${escapeHtml(toEmail)}</strong>.</p>
-          <div style="margin:16px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:0;">${escapeHtml(code)}</div>
+          <p style="margin:0 0 12px 0;">You requested to transfer full ownership of your Roster workspace (library, quizzes, students, groups, assignments, and live rooms) to <strong>${escapeHtml(toEmail)}</strong>. Enter this 6-digit authorization OTP in <strong>Settings → Team &amp; Transfer</strong>:</p>
+          <div style="margin:16px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:6px;">${escapeHtml(code)}</div>
+          <p style="margin:0;font-size:12px;color:#5e503f;">Both you and ${escapeHtml(toEmail)} must verify your respective codes before ownership moves. Expires in 24 hours. If you did not initiate this transfer, cancel it immediately from your Roster Settings.</p>
         `,
-        footerNote: 'Both you and the recipient must verify your respective codes before ownership moves.',
       }),
       text: `Authorize your Roster workspace transfer to ${toEmail}.\nAuthorization OTP: ${code}\n`,
     };
@@ -219,11 +212,11 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
         eyebrow: 'Workspace Transfer Request',
         heading: 'Accept Roster workspace ownership',
         bodyHtml: `
-          <p style="margin:0 0 12px 0;"><strong>${escapeHtml(fromName)}</strong> (${escapeHtml(fromEmail)}) has initiated a Roster workspace transfer to your account.</p>
-          <div style="margin:16px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:0;">${escapeHtml(code)}</div>
-          <div style="margin:22px 0;"><a href="${escapeHtml(acceptUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:12px 22px;border-radius:0;">Review &amp; Accept Transfer</a></div>
+          <p style="margin:0 0 12px 0;"><strong>${escapeHtml(fromName)}</strong> (${escapeHtml(fromEmail)}) has initiated a full Roster workspace transfer to your teacher account. Sign in to your Roster Teacher Workspace, open <strong>Settings → Team &amp; Transfer</strong>, and enter this acceptance OTP:</p>
+          <div style="margin:16px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:6px;">${escapeHtml(code)}</div>
+          <p style="margin:0 0 18px 0;font-size:12px;color:#5e503f;">Transfer completes only after both parties verify their cross-OTPs.</p>
+          <a href="${escapeHtml(acceptUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Review &amp; Accept Transfer</a>
         `,
-        footerNote: 'Transfer completes only after both parties verify their cross-OTPs.',
       }),
       text: `${fromName} (${fromEmail}) wants to transfer a Roster workspace to you.\nAcceptance OTP: ${code}\nReview at: ${acceptUrl}\n`,
     };
@@ -232,32 +225,38 @@ function buildTemplateEmail({ template, data = {}, appUrl = 'https://roster.page
     const statusLabel = String(data.status || 'completed').trim();
     const fromEmail = String(data.fromEmail || '').trim();
     const toEmail = String(data.toEmail || '').trim();
+    const workspaceUrl = `${appUrl}/teacher`;
     return {
       subject: `Roster workspace transfer ${statusLabel}`,
       html: renderEmailLayout({
         appUrl,
         eyebrow: 'Workspace Transfer Update',
         heading: `Workspace transfer ${statusLabel}`,
-        bodyHtml: `<p style="margin:0 0 12px 0;">The Roster workspace transfer from <strong>${escapeHtml(fromEmail)}</strong> to <strong>${escapeHtml(toEmail)}</strong> is now <strong>${escapeHtml(statusLabel)}</strong>.</p>`,
-        footerNote: 'You received this notification from Roster.',
+        bodyHtml: `
+          <p style="margin:0 0 14px 0;">The Roster workspace transfer from <strong>${escapeHtml(fromEmail)}</strong> to <strong>${escapeHtml(toEmail)}</strong> is now <strong>${escapeHtml(statusLabel)}</strong>.</p>
+          <a href="${escapeHtml(workspaceUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Teacher Workspace</a>
+        `,
       }),
-      text: `Roster workspace transfer from ${fromEmail} to ${toEmail} is now ${statusLabel}.\n`,
+      text: `Roster workspace transfer from ${fromEmail} to ${toEmail} is now ${statusLabel}.\nOpen: ${workspaceUrl}\n`,
     };
   }
   if (template === 'workspace-collaborator-added') {
     const ownerName = String(data.ownerName || 'An Instructor').trim();
     const ownerEmail = String(data.ownerEmail || '').trim();
     const role = String(data.role || 'editor').trim();
+    const workspaceUrl = `${appUrl}/teacher?tab=settings`;
     return {
       subject: `${ownerName} added you as a collaborator on Roster`,
       html: renderEmailLayout({
         appUrl,
         eyebrow: 'Team Collaboration',
         heading: 'You were added to a Roster workspace team',
-        bodyHtml: `<p style="margin:0 0 12px 0;"><strong>${escapeHtml(ownerName)}</strong> (${escapeHtml(ownerEmail)}) added you as a <strong>${escapeHtml(role)}</strong> collaborator on their Roster workspace.</p>`,
-        footerNote: 'You received this invitation from Roster.',
+        bodyHtml: `
+          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(ownerName)}</strong> (${escapeHtml(ownerEmail)}) added you as a <strong>${escapeHtml(role)}</strong> collaborator on their Roster workspace. Use the button below to open your workspace settings and get started.</p>
+          <a href="${escapeHtml(workspaceUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Workspace Settings</a>
+        `,
       }),
-      text: `${ownerName} (${ownerEmail}) added you as a ${role} collaborator on Roster.\n`,
+      text: `${ownerName} (${ownerEmail}) added you as a ${role} collaborator on Roster.\nOpen: ${workspaceUrl}\n`,
     };
   }
   return null;

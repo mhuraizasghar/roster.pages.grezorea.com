@@ -41,7 +41,7 @@ function resolveMailerConfig(overrides = {}) {
   };
 }
 
-function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, ctaLabel, ctaUrl, footerNote }) {
+function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml }) {
   const logoUrl = `${appUrl}/roster-logo.png`;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -50,20 +50,20 @@ function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, ctaLabel, ctaUr
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(heading)}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f2f4f3;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0a0908;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f2f4f3;padding:32px 16px;">
+<body style="margin:0;padding:0;background-color:#f4f1ec;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0a0908;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f1ec;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border-radius:0;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border:1px solid #e6e1d8;border-radius:6px;overflow:hidden;">
           <tr>
-            <td style="padding:24px 28px 16px 28px;background-color:#49111c;">
+            <td style="padding:20px 28px;background-color:#ffffff;border-bottom:1px solid #ece8e1;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
                   <td style="vertical-align:middle;">
-                    <img src="${escapeHtml(logoUrl)}" alt="Roster" height="28" style="height:28px;width:auto;vertical-align:middle;display:inline-block;margin-right:10px;border-radius:0;" />
-                    <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f2f4f3;vertical-align:middle;">Roster</span>
+                    <img src="${escapeHtml(logoUrl)}" alt="Roster" height="24" style="height:24px;width:auto;vertical-align:middle;display:inline-block;margin-right:8px;" />
+                    <span style="font-size:17px;font-weight:700;letter-spacing:-0.02em;color:#0a0908;vertical-align:middle;">Roster</span>
                   </td>
-                  <td align="right" style="vertical-align:middle;font-size:11px;color:#d9d0c7;letter-spacing:0.06em;text-transform:uppercase;">
+                  <td align="right" style="vertical-align:middle;font-size:11px;color:#5e503f;letter-spacing:0.05em;text-transform:uppercase;">
                     ${escapeHtml(eyebrow)}
                   </td>
                 </tr>
@@ -72,31 +72,22 @@ function renderEmailLayout({ appUrl, eyebrow, heading, bodyHtml, ctaLabel, ctaUr
           </tr>
           <tr>
             <td style="padding:28px;background-color:#ffffff;">
-              <h1 style="margin:0 0 14px 0;font-size:20px;line-height:1.3;font-weight:600;color:#0a0908;">
+              <h1 style="margin:0 0 16px 0;font-size:18px;line-height:1.35;font-weight:600;color:#0a0908;">
                 ${escapeHtml(heading)}
               </h1>
               <div style="font-size:14px;line-height:1.65;color:#2c2623;">
                 ${bodyHtml}
               </div>
-              ${
-                ctaLabel && ctaUrl
-                  ? `<div style="margin-top:24px;">
-                      <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;background-color:#49111c;color:#f2f4f3;text-decoration:none;font-size:13px;font-weight:600;padding:11px 20px;border-radius:0;">
-                        ${escapeHtml(ctaLabel)}
-                      </a>
-                    </div>`
-                  : ''
-              }
             </td>
           </tr>
           <tr>
-            <td style="padding:20px 28px;background-color:#f8f7f6;font-size:12px;line-height:1.6;color:#5e503f;">
-              <p style="margin:0 0 10px 0;">${escapeHtml(footerNote || 'You received this email from Roster Classroom Assessment Platform because your email is registered with an instructor workspace.')}</p>
-              <div style="font-size:11px;">
-                <a href="${escapeHtml(appUrl)}/student/login" style="color:#49111c;text-decoration:underline;margin-right:14px;">Student Portal</a>
-                <a href="${escapeHtml(appUrl)}/teacher/login" style="color:#49111c;text-decoration:underline;margin-right:14px;">Instructor Portal</a>
-                <a href="${escapeHtml(appUrl)}" style="color:#49111c;text-decoration:underline;">Roster Home</a>
-              </div>
+            <td style="padding:16px 28px;background-color:#ffffff;border-top:1px solid #ece8e1;font-size:11px;line-height:1.5;color:#5e503f;">
+              <p style="margin:0;white-space:nowrap;">
+                Roster &middot;
+                <a href="${escapeHtml(appUrl)}/student/login" style="color:#49111c;text-decoration:none;">Student Portal</a> &middot;
+                <a href="${escapeHtml(appUrl)}/teacher/login" style="color:#49111c;text-decoration:none;">Instructor Portal</a> &middot;
+                <a href="${escapeHtml(appUrl)}/support" style="color:#49111c;text-decoration:none;">Support</a>
+              </p>
             </td>
           </tr>
         </table>
@@ -158,12 +149,9 @@ export function createMailer(options = {}) {
         heading: 'Confirm your instructor account',
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(displayName)},</p>
-          <p style="margin:0 0 14px 0;">Confirm your email address to activate your Roster instructor workspace and begin managing student rosters and live classrooms.</p>
-          <p style="margin:0;font-size:12px;color:#5e503f;">Verification token: <code style="font-family:monospace;background:#f2f4f3;padding:2px 6px;border-radius:4px;color:#0a0908;">${escapeHtml(token)}</code></p>
+          <p style="margin:0 0 18px 0;">Please confirm your email address to activate your Roster instructor workspace and begin managing student rosters and live classrooms. Click the button below to verify your account.</p>
+          <a href="${escapeHtml(verifyUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Verify Email &amp; Sign In</a>
         `,
-        ctaLabel: 'Verify Email & Sign In',
-        ctaUrl: verifyUrl,
-        footerNote: 'This verification link expires in 24 hours. If you did not create an Roster account, you can safely ignore this email.',
       });
       return send({
         to,
@@ -177,24 +165,17 @@ export function createMailer(options = {}) {
 
     sendStudentInvitation({ to, studentName, teacherName, designation, subjects, institution, bio, groupName }) {
       const loginUrl = `${cfg.appUrl}/student/login`;
+      const metaParts = [designation, institution].filter(Boolean).join(', ');
       const html = renderEmailLayout({
         appUrl: cfg.appUrl,
         eyebrow: 'Workspace Invitation',
         heading: `You were added to ${teacherName || 'your instructor'}'s workspace`,
         bodyHtml: `
-          <p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName || 'Student')},</p>
-          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName || 'Your Instructor')}</strong> has added you to their Roster classroom workspace${groupName ? ` (Group: <strong>${escapeHtml(groupName)}</strong>)` : ''}.</p>
-          <div style="margin:16px 0;padding:16px;background-color:#f2f4f3;border-radius:0;">
-            <div style="font-size:13px;font-weight:700;color:#0a0908;">${escapeHtml(teacherName || 'Instructor')}</div>
-            ${designation ? `<div style="font-size:12px;color:#5e503f;margin-top:2px;">${escapeHtml(designation)}${institution ? ` &middot; ${escapeHtml(institution)}` : ''}</div>` : (institution ? `<div style="font-size:12px;color:#5e503f;margin-top:2px;">${escapeHtml(institution)}</div>` : '')}
-            ${subjects ? `<div style="font-size:12px;color:#2c2623;margin-top:8px;"><strong>Subjects:</strong> ${escapeHtml(subjects)}</div>` : ''}
-            ${bio ? `<div style="font-size:12px;color:#5e503f;margin-top:6px;">${escapeHtml(bio)}</div>` : ''}
-          </div>
-          <p style="margin:0;">Sign in to the Student Portal to access your assignments and live sessions.</p>
+          <p style="margin:0 0 14px 0;">Hello ${escapeHtml(studentName || 'Student')},</p>
+          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName || 'Your Instructor')}</strong>${metaParts ? ` (${escapeHtml(metaParts)})` : ''} has added your email to their <a href="${escapeHtml(cfg.appUrl)}" style="color:#49111c;text-decoration:none;font-weight:500;">Roster</a> classroom workspace${groupName ? ` under the <strong>${escapeHtml(groupName)}</strong> group` : ''}${subjects ? ` for <strong>${escapeHtml(subjects)}</strong>` : ''}.</p>
+          <p style="margin:0 0 18px 0;">Sign in to the <a href="${escapeHtml(loginUrl)}" style="color:#49111c;text-decoration:none;font-weight:500;">Student Portal</a> using your email address or Google account to view your assignments and live classroom sessions.</p>
+          <a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Sign In to Student Portal</a>
         `,
-        ctaLabel: 'Sign In to Student Portal',
-        ctaUrl: loginUrl,
-        footerNote: `You received this invitation because ${teacherName || 'an instructor'} added your email to their Roster student list.`,
       });
       return send({
         to,
@@ -211,12 +192,11 @@ export function createMailer(options = {}) {
         heading: 'Your Roster login code',
         bodyHtml: `
           <p style="margin:0 0 14px 0;">Enter this 6-digit verification code in Roster to complete your sign-in:</p>
-          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;border:1px solid #d9d0c7;border-radius:8px;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;">
+          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:0.28em;color:#49111c;border-radius:6px;">
             ${escapeHtml(code)}
           </div>
           <p style="margin:0;font-size:12px;color:#5e503f;">This code expires in 10 minutes. If you did not request a sign-in code, you can ignore this email.</p>
         `,
-        footerNote: 'Never share your verification code with anyone.',
       });
       return send({
         to,
@@ -234,12 +214,11 @@ export function createMailer(options = {}) {
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(displayName || 'Instructor')},</p>
           <p style="margin:0 0 14px 0;">We received a request to reset the password for your Roster account. Enter the recovery code below on the Reset Password screen:</p>
-          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;border:1px solid #d9d0c7;border-radius:8px;font-family:monospace;font-size:26px;font-weight:700;letter-spacing:0.22em;color:#49111c;">
+          <div style="margin:18px 0;padding:18px 16px;text-align:center;background-color:#f2f4f3;font-family:monospace;font-size:26px;font-weight:700;letter-spacing:0.22em;color:#49111c;border-radius:6px;">
             ${escapeHtml(token)}
           </div>
-          <p style="margin:0;font-size:12px;color:#5e503f;">This recovery code expires in 15 minutes.</p>
+          <p style="margin:0;font-size:12px;color:#5e503f;">This recovery code expires in 15 minutes. If you did not request a password reset, your current password remains unchanged.</p>
         `,
-        footerNote: 'If you did not request a password reset, your current password remains unchanged.',
       });
       return send({
         to,
@@ -257,23 +236,9 @@ export function createMailer(options = {}) {
         heading: `Assessment completed: ${title}`,
         bodyHtml: `
           <p style="margin:0 0 14px 0;">Hello ${escapeHtml(studentName || 'Student')},</p>
-          <p style="margin:0 0 16px 0;">Your submission for <strong>${escapeHtml(title)}</strong> has been recorded.</p>
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #d9d0c7;border-radius:8px;background-color:#f2f4f3;">
-            <tr>
-              <td style="padding:14px 16px;">
-                <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:#5e503f;">Score Summary</div>
-                <div style="margin-top:4px;font-size:20px;font-weight:700;font-family:monospace;color:#0a0908;">
-                  ${escapeHtml(score)} / ${escapeHtml(maxScore)} (${escapeHtml(percent)}%)
-                </div>
-              </td>
-            </tr>
-          </table>
-          <p style="margin:14px 0 0 0;font-size:12px;color:#5e503f;">
-            ${showAnswers ? 'Question breakdown and explanations are available in your student dashboard.' : 'Answer keys are hidden per instructor settings.'}
-          </p>
+          <p style="margin:0 0 18px 0;">Your submission for <strong>${escapeHtml(title)}</strong> has been recorded with a score of <strong>${escapeHtml(score)} / ${escapeHtml(maxScore)} (${escapeHtml(percent)}%)</strong>. ${showAnswers ? 'Question breakdown and explanations are available in your student dashboard.' : 'Answer keys are hidden per instructor settings.'}</p>
+          <a href="${escapeHtml(reviewUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">View Submission Breakdown</a>
         `,
-        ctaLabel: 'View Submission Breakdown',
-        ctaUrl: reviewUrl,
       });
       return send({
         to,
@@ -292,11 +257,9 @@ export function createMailer(options = {}) {
         heading: title,
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName || 'Student')},</p>
-          <p style="margin:0 0 14px 0;"><strong>${escapeHtml(teacherName)}</strong> assigned a new assessment in <strong>${escapeHtml(subject)}</strong>.</p>
-          <p style="margin:0;font-size:13px;color:#5e503f;">Due: <strong style="color:#0a0908;">${escapeHtml(dueLabel)}</strong></p>
+          <p style="margin:0 0 18px 0;"><strong>${escapeHtml(teacherName)}</strong> assigned a new assessment${subject ? ` in <strong>${escapeHtml(subject)}</strong>` : ''} (due <strong>${escapeHtml(dueLabel)}</strong>). Open your <a href="${escapeHtml(attemptUrl)}" style="color:#49111c;text-decoration:none;font-weight:500;">assignment</a> using the button below to begin.</p>
+          <a href="${escapeHtml(attemptUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Assignment</a>
         `,
-        ctaLabel: 'Open Assignment',
-        ctaUrl: attemptUrl,
       });
       return send({
         to,
@@ -314,13 +277,9 @@ export function createMailer(options = {}) {
         heading: `Updated grade for ${title}`,
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName || 'Student')},</p>
-          <p style="margin:0 0 14px 0;">Your instructor updated the grading on your submission for <strong>${escapeHtml(title)}</strong>.</p>
-          <p style="margin:0;font-size:16px;font-weight:700;font-family:monospace;color:#49111c;">
-            Updated Score: ${escapeHtml(score)} / ${escapeHtml(maxScore)} (${escapeHtml(percent)}%)
-          </p>
+          <p style="margin:0 0 18px 0;">Your instructor updated the grading on your submission for <strong>${escapeHtml(title)}</strong> to <strong>${escapeHtml(score)} / ${escapeHtml(maxScore)} (${escapeHtml(percent)}%)</strong>. Use the button below to review your updated grade.</p>
+          <a href="${escapeHtml(reviewUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Review Updated Grade</a>
         `,
-        ctaLabel: 'Review Updated Grade',
-        ctaUrl: reviewUrl,
       });
       return send({
         to,
