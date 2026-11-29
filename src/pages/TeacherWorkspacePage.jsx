@@ -3,10 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   CalendarClock,
+  ChevronsLeft,
+  ChevronsRight,
   FolderTree,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
   Radio,
   UserCog,
   Users,
@@ -67,18 +67,16 @@ export default function TeacherWorkspacePage() {
   const validTabIds = new Set(TABS.map((t) => t.id));
   const activeTab = validTabIds.has(tabParam) ? tabParam : 'library';
 
+  const folderParam = searchParams.get('folder') || null;
+  const quizParam = searchParams.get('quiz') || null;
+  const groupParam = searchParams.get('group') || null;
   const reportTypeParam = searchParams.get('reportType');
   const reportIdParam = searchParams.get('reportId');
 
-  const setActiveTab = useCallback((nextTab, extraParams = {}) => {
+  const updateUrlParams = useCallback((updates = {}) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      next.set('tab', nextTab);
-      if (nextTab !== 'reports') {
-        next.delete('reportType');
-        next.delete('reportId');
-      }
-      Object.entries(extraParams).forEach(([k, v]) => {
+      Object.entries(updates).forEach(([k, v]) => {
         if (v === null || v === undefined || v === '') next.delete(k);
         else next.set(k, v);
       });
@@ -86,11 +84,21 @@ export default function TeacherWorkspacePage() {
     }, { replace: false });
   }, [setSearchParams]);
 
+  const setActiveTab = useCallback((nextTab, extraParams = {}) => {
+    updateUrlParams({
+      tab: nextTab,
+      ...(nextTab !== 'library' ? { folder: null, quiz: null } : {}),
+      ...(nextTab !== 'groups' ? { group: null } : {}),
+      ...(nextTab !== 'reports' ? { reportType: null, reportId: null } : {}),
+      ...extraParams,
+    });
+  }, [updateUrlParams]);
+
   const [loading, setLoading] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [teacherProfile, setTeacherProfile] = useState(() => readStoredTeacherProfile(user));
-  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showProfileDrawer, setShowProfileDrawer] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [library, setLibrary] = useState({
@@ -117,6 +125,15 @@ export default function TeacherWorkspacePage() {
       setInitialReportTarget(null);
     }
   }, [reportTypeParam, reportIdParam]);
+
+  useEffect(() => {
+    if (!quizParam) {
+      setEditingQuiz(null);
+      return;
+    }
+    const found = library.quizzes.find((q) => q.id === quizParam);
+    if (found) setEditingQuiz(found);
+  }, [quizParam, library.quizzes]);
 
   useEffect(() => {
     if (user) {
@@ -159,7 +176,7 @@ export default function TeacherWorkspacePage() {
             .catch(() => null);
         }
       }
-      setShowProfileModal(false);
+      setShowProfileDrawer(false);
       showToast('Teacher profile saved.');
     } catch (err) {
       showToast(err.message || 'Could not save teacher profile.', 'error');
@@ -231,6 +248,7 @@ export default function TeacherWorkspacePage() {
   const trashCount = library.trashFolders.length + library.trashQuizzes.length;
   const activeRosterCount = roster.entries.filter((r) => r.status === 'active').length;
   const displayTeacherName = teacherProfile.displayName || user?.displayName || 'Instructor';
+  const avatarUrl = user?.avatarUrl || '';
   const initials = displayTeacherName
     .split(/\s+/)
     .filter(Boolean)
@@ -238,22 +256,30 @@ export default function TeacherWorkspacePage() {
     .map((p) => p[0]?.toUpperCase() || '')
     .join('') || 'T';
 
+  const renderAvatar = (sizeClass = 'h-7 w-7 text-[11px]') =>
+    avatarUrl ? (
+      <img
+        src={avatarUrl}
+        alt={displayTeacherName}
+        className={`${sizeClass} shrink-0 rounded-full object-cover`}
+      />
+    ) : (
+      <span
+        className={`${sizeClass} inline-flex shrink-0 items-center justify-center rounded-full font-semibold`}
+        style={{ backgroundColor: 'var(--eval-accent)', color: '#f2f4f3' }}
+      >
+        {initials}
+      </span>
+    );
+
   const renderSidebarContent = (isCollapsed = false) => (
     <div className="flex h-full flex-col justify-between overflow-y-auto">
-      <div className="space-y-4">
-        {/* Top Workspace / Teacher Name + Collapse Toggle */}
-        <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'} gap-2 px-2 pt-1`}>
+      <div className="space-y-3">
+        {/* Top: Just User Name + Collapse Toggle */}
+        <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'} gap-2 px-2 py-1`}>
           {!isCollapsed && (
-            <div className="min-w-0">
-              <div className="text-[10px] font-semibold uppercase tracking-widest" style={{ color: 'var(--eval-accent)' }}>
-                Workspace
-              </div>
-              <div className="truncate text-sm font-semibold" title={displayTeacherName}>
-                {displayTeacherName}
-              </div>
-              <div className="truncate text-[11px]" style={{ color: 'var(--eval-muted)' }}>
-                {library.quizzes.length} quizzes · {roster.entries.length} students
-              </div>
+            <div className="min-w-0 truncate text-sm font-semibold" title={displayTeacherName}>
+              {displayTeacherName}
             </div>
           )}
           <button
@@ -261,21 +287,21 @@ export default function TeacherWorkspacePage() {
             onClick={() => setSidebarCollapsed((c) => !c)}
             aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden md:inline-flex eval-btn-ghost h-8 w-8 p-0 items-center justify-center rounded-md shrink-0"
+            className="hidden md:inline-flex eval-btn-ghost h-7 w-7 p-0 items-center justify-center shrink-0"
           >
-            {isCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            {isCollapsed ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
           </button>
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(false)}
             aria-label="Close navigation"
-            className="md:hidden eval-btn-ghost h-8 w-8 p-0 items-center justify-center rounded-md shrink-0"
+            className="md:hidden eval-btn-ghost h-7 w-7 p-0 items-center justify-center shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Navigation Links */}
+        {/* Navigation Links (no left border on active, uses hover-like muted fill) */}
         <nav className="space-y-0.5" role="tablist" aria-label="Workspace sections">
           {TABS.map((tab) => {
             const Icon = tab.icon;
@@ -298,12 +324,11 @@ export default function TeacherWorkspacePage() {
                   setActiveTab(tab.id);
                   setMobileSidebarOpen(false);
                 }}
-                className={`flex w-full items-center ${isCollapsed ? 'justify-center px-2' : 'justify-between px-2.5'} py-2 rounded-md text-xs font-medium transition-colors ${
-                  active ? 'bg-[var(--eval-surface)] shadow-sm' : 'hover:bg-[var(--eval-surface-muted)]'
+                className={`flex w-full items-center ${isCollapsed ? 'justify-center px-2' : 'justify-between px-2.5'} py-2 rounded-md text-xs transition-colors ${
+                  active ? 'bg-[var(--eval-surface-muted)] font-semibold' : 'font-medium hover:bg-[var(--eval-surface-muted)]'
                 }`}
                 style={{
                   color: active ? 'var(--eval-ink)' : 'var(--eval-muted)',
-                  borderLeft: active && !isCollapsed ? '2px solid var(--eval-accent)' : '2px solid transparent',
                 }}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -311,7 +336,7 @@ export default function TeacherWorkspacePage() {
                   {!isCollapsed && <span className="truncate">{tab.label}</span>}
                 </span>
                 {!isCollapsed && badge !== null && (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded" style={{ color: 'var(--eval-accent)', backgroundColor: 'var(--eval-surface-muted)' }}>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded" style={{ color: 'var(--eval-accent)', backgroundColor: 'var(--eval-surface)' }}>
                     {badge}
                   </span>
                 )}
@@ -332,18 +357,13 @@ export default function TeacherWorkspacePage() {
         <button
           type="button"
           onClick={() => {
-            setShowProfileModal(true);
+            setShowProfileDrawer(true);
             setMobileSidebarOpen(false);
           }}
-          title="Edit Teacher Profile"
+          title="Open Teacher Profile"
           className={`flex w-full items-center ${isCollapsed ? 'justify-center px-1' : 'gap-2.5 px-2'} py-2 rounded-md text-left transition-colors hover:bg-[var(--eval-surface-muted)]`}
         >
-          <span
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
-            style={{ backgroundColor: 'var(--eval-accent)', color: '#f2f4f3' }}
-          >
-            {initials}
-          </span>
+          {renderAvatar()}
           {!isCollapsed && (
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-medium" style={{ color: 'var(--eval-ink)' }}>
@@ -361,9 +381,9 @@ export default function TeacherWorkspacePage() {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+    <div className="min-h-[calc(100vh-4rem)] flex flex-col md:flex-row">
       {/* Mobile / Short-screen Compact Top Bar */}
-      <div className="flex md:hidden items-center justify-between gap-3 pb-3 mb-4 border-b" style={{ borderColor: 'var(--eval-border)' }}>
+      <div className="flex md:hidden items-center justify-between gap-3 px-4 py-2.5 border-b" style={{ borderColor: 'var(--eval-border)' }}>
         <button
           type="button"
           onClick={() => setMobileSidebarOpen(true)}
@@ -392,99 +412,111 @@ export default function TeacherWorkspacePage() {
         </div>
       )}
 
-      <div className="flex items-start gap-5">
-        {/* Desktop Collapsible Sticky Sidebar */}
-        <aside
-          className={`hidden md:block shrink-0 sticky top-16 max-h-[calc(100vh-5rem)] rounded-md border p-2.5 transition-all duration-200 ${
-            sidebarCollapsed ? 'w-14' : 'w-56'
-          }`}
-          style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}
-        >
-          {renderSidebarContent(sidebarCollapsed)}
-        </aside>
+      {/* Desktop Edge-to-Edge Left Sidebar (no border-radius, border ONLY on right side) */}
+      <aside
+        className={`hidden md:block shrink-0 sticky top-16 h-[calc(100vh-4rem)] border-r p-2.5 transition-all duration-200 ${
+          sidebarCollapsed ? 'w-14' : 'w-60'
+        }`}
+        style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}
+      >
+        {renderSidebarContent(sidebarCollapsed)}
+      </aside>
 
-        {/* Main Content Area */}
-        <main className="min-w-0 flex-1 space-y-5">
-      {loading ? (
-        <div className="eval-card p-12 text-center text-sm" style={{ color: 'var(--eval-muted)' }}>
-          Loading workspace...
+      {/* Main Content Area */}
+      <main className="min-w-0 flex-1">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5">
+          {loading ? (
+            <div className="eval-card p-12 text-center text-sm" style={{ color: 'var(--eval-muted)' }}>
+              Loading workspace...
+            </div>
+          ) : editingQuiz ? (
+            <QuizEditorPanel
+              quiz={editingQuiz}
+              onBack={() => {
+                setEditingQuiz(null);
+                updateUrlParams({ quiz: null });
+                loadLibrary();
+              }}
+              onSaved={(updated) => {
+                setEditingQuiz(updated);
+                loadLibrary();
+              }}
+            />
+          ) : (
+            <>
+              {(activeTab === 'library' || activeTab === 'trash') && (
+                <LibraryPanel
+                  folders={library.folders}
+                  quizzes={library.quizzes}
+                  trashFolders={library.trashFolders}
+                  trashQuizzes={library.trashQuizzes}
+                  onRefresh={loadLibrary}
+                  initialFolderId={folderParam}
+                  onFolderChange={(nextFolderId) => updateUrlParams({ tab: activeTab, folder: nextFolderId })}
+                  onEditQuiz={(quiz) => {
+                    setEditingQuiz(quiz);
+                    updateUrlParams({ tab: 'library', quiz: quiz.id });
+                  }}
+                  onAssignQuiz={(quiz) => setAssigningQuiz(quiz)}
+                  onLaunchLive={(quiz) => {
+                    setInitialRoomQuiz(quiz);
+                    setActiveTab('rooms');
+                  }}
+                  view={activeTab}
+                />
+              )}
+
+              {activeTab === 'roster' && (
+                <RosterPanel
+                  entries={roster.entries}
+                  groups={roster.groups}
+                  onRefresh={loadRoster}
+                />
+              )}
+
+              {activeTab === 'groups' && (
+                <GroupManagementPanel
+                  groups={roster.groups}
+                  entries={roster.entries}
+                  onRefresh={loadRoster}
+                  initialGroupId={groupParam}
+                  onGroupChange={(nextGroupId) => updateUrlParams({ tab: 'groups', group: nextGroupId })}
+                />
+              )}
+
+              {activeTab === 'assignments' && (
+                <AssignmentPanel
+                  assignments={assignments}
+                  onRefresh={loadAssignments}
+                />
+              )}
+
+              {activeTab === 'rooms' && (
+                <RoomsPanel
+                  rooms={rooms}
+                  quizzes={library.quizzes}
+                  initialQuiz={initialRoomQuiz}
+                  onClearInitialQuiz={() => setInitialRoomQuiz(null)}
+                  onRefresh={loadRooms}
+                  onViewReport={(target) => {
+                    setInitialReportTarget(target);
+                    setActiveTab('reports', { reportType: target.type, reportId: target.id });
+                  }}
+                />
+              )}
+
+              {activeTab === 'reports' && (
+                <ReportsPanel
+                  initialTarget={initialReportTarget}
+                  onSelectTarget={(target) => {
+                    setActiveTab('reports', target ? { reportType: target.type, reportId: target.id } : { reportType: null, reportId: null });
+                  }}
+                />
+              )}
+            </>
+          )}
         </div>
-      ) : editingQuiz ? (
-        <QuizEditorPanel
-          quiz={editingQuiz}
-          onBack={() => {
-            setEditingQuiz(null);
-            loadLibrary();
-          }}
-          onSaved={(updated) => {
-            setEditingQuiz(updated);
-            loadLibrary();
-          }}
-        />
-      ) : (
-        <>
-          {(activeTab === 'library' || activeTab === 'trash') && (
-            <LibraryPanel
-              folders={library.folders}
-              quizzes={library.quizzes}
-              trashFolders={library.trashFolders}
-              trashQuizzes={library.trashQuizzes}
-              onRefresh={loadLibrary}
-              onEditQuiz={(quiz) => setEditingQuiz(quiz)}
-              onAssignQuiz={(quiz) => setAssigningQuiz(quiz)}
-              onLaunchLive={(quiz) => {
-                setInitialRoomQuiz(quiz);
-                setActiveTab('rooms');
-              }}
-              view={activeTab}
-            />
-          )}
-
-          {activeTab === 'roster' && (
-            <RosterPanel
-              entries={roster.entries}
-              groups={roster.groups}
-              onRefresh={loadRoster}
-            />
-          )}
-
-          {activeTab === 'groups' && (
-            <GroupManagementPanel groups={roster.groups} entries={roster.entries} onRefresh={loadRoster} />
-          )}
-
-          {activeTab === 'assignments' && (
-            <AssignmentPanel
-              assignments={assignments}
-              onRefresh={loadAssignments}
-            />
-          )}
-
-          {activeTab === 'rooms' && (
-            <RoomsPanel
-              rooms={rooms}
-              quizzes={library.quizzes}
-              initialQuiz={initialRoomQuiz}
-              onClearInitialQuiz={() => setInitialRoomQuiz(null)}
-              onRefresh={loadRooms}
-              onViewReport={(target) => {
-                setInitialReportTarget(target);
-                setActiveTab('reports', { reportType: target.type, reportId: target.id });
-              }}
-            />
-          )}
-
-          {activeTab === 'reports' && (
-            <ReportsPanel
-              initialTarget={initialReportTarget}
-              onSelectTarget={(target) => {
-                setActiveTab('reports', target ? { reportType: target.type, reportId: target.id } : { reportType: null, reportId: null });
-              }}
-            />
-          )}
-        </>
-      )}
-        </main>
-      </div>
+      </main>
 
       {/* Assign Quiz Modal */}
       {assigningQuiz && (
@@ -497,83 +529,104 @@ export default function TeacherWorkspacePage() {
         />
       )}
 
-      {/* Teacher Profile Modal */}
-      {showProfileModal && (
+      {/* Right-Side Teacher Profile Drawer */}
+      {showProfileDrawer && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex justify-end bg-black/40"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setShowProfileModal(false);
+            if (e.target === e.currentTarget) setShowProfileDrawer(false);
           }}
         >
           <form
             onSubmit={handleSaveProfile}
-            className="w-full max-w-md rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3"
+            className="w-full max-w-md h-full overflow-y-auto border-l bg-[var(--eval-bg)] p-6 shadow-xl flex flex-col justify-between gap-6"
             style={{ borderColor: 'var(--eval-border-strong)' }}
             role="dialog"
             aria-modal="true"
             aria-labelledby="teacher-profile-title"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 id="teacher-profile-title" className="text-sm font-semibold">Teacher Profile</h3>
-                <p className="mt-0.5 text-xs" style={{ color: 'var(--eval-muted)' }}>
-                  Shown to students when you invite them to your Roster workspace.
-                </p>
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {renderAvatar('h-10 w-10 text-sm')}
+                  <div>
+                    <h3 id="teacher-profile-title" className="text-sm font-semibold">Teacher Profile</h3>
+                    <p className="mt-0.5 text-xs" style={{ color: 'var(--eval-muted)' }}>
+                      Shared with students when you invite them to Roster.
+                    </p>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setShowProfileDrawer(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0">
+                  ×
+                </button>
               </div>
-              <button type="button" onClick={() => setShowProfileModal(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md">
-                ×
-              </button>
-            </div>
-            <label className="block text-xs font-medium">
-              Full Name
-              <input
-                className="eval-input mt-1 w-full text-xs"
-                value={teacherProfile.displayName}
-                onChange={(e) => setTeacherProfile({ ...teacherProfile, displayName: e.target.value })}
-                required
-              />
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+
               <label className="block text-xs font-medium">
-                Designation
+                Email Address <span style={{ color: 'var(--eval-muted)' }}>(read-only)</span>
                 <input
-                  className="eval-input mt-1 w-full text-xs"
-                  value={teacherProfile.designation}
-                  onChange={(e) => setTeacherProfile({ ...teacherProfile, designation: e.target.value })}
-                  placeholder="e.g. Assistant Professor"
+                  type="email"
+                  className="eval-input mt-1 w-full text-xs opacity-70 cursor-not-allowed"
+                  value={user?.email || ''}
+                  disabled
+                  readOnly
                 />
               </label>
+
               <label className="block text-xs font-medium">
-                Institution
+                Full Name
                 <input
                   className="eval-input mt-1 w-full text-xs"
-                  value={teacherProfile.institutionName}
-                  onChange={(e) => setTeacherProfile({ ...teacherProfile, institutionName: e.target.value })}
-                  placeholder="e.g. Grezorea University"
+                  value={teacherProfile.displayName}
+                  onChange={(e) => setTeacherProfile({ ...teacherProfile, displayName: e.target.value })}
+                  required
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block text-xs font-medium">
+                  Designation
+                  <input
+                    className="eval-input mt-1 w-full text-xs"
+                    value={teacherProfile.designation}
+                    onChange={(e) => setTeacherProfile({ ...teacherProfile, designation: e.target.value })}
+                    placeholder="e.g. Assistant Professor"
+                  />
+                </label>
+                <label className="block text-xs font-medium">
+                  Institution
+                  <input
+                    className="eval-input mt-1 w-full text-xs"
+                    value={teacherProfile.institutionName}
+                    onChange={(e) => setTeacherProfile({ ...teacherProfile, institutionName: e.target.value })}
+                    placeholder="e.g. Grezorea University"
+                  />
+                </label>
+              </div>
+
+              <label className="block text-xs font-medium">
+                Subjects Taught
+                <input
+                  className="eval-input mt-1 w-full text-xs"
+                  value={teacherProfile.subjects}
+                  onChange={(e) => setTeacherProfile({ ...teacherProfile, subjects: e.target.value })}
+                  placeholder="e.g. Data Structures, Algorithms, DBMS"
+                />
+              </label>
+
+              <label className="block text-xs font-medium">
+                Info for Students <span style={{ color: 'var(--eval-muted)' }}>(optional)</span>
+                <textarea
+                  className="eval-input mt-1 w-full text-xs"
+                  rows={3}
+                  value={teacherProfile.bio}
+                  onChange={(e) => setTeacherProfile({ ...teacherProfile, bio: e.target.value })}
+                  placeholder="Course instructions, office hours, or welcome note"
                 />
               </label>
             </div>
-            <label className="block text-xs font-medium">
-              Subjects Taught
-              <input
-                className="eval-input mt-1 w-full text-xs"
-                value={teacherProfile.subjects}
-                onChange={(e) => setTeacherProfile({ ...teacherProfile, subjects: e.target.value })}
-                placeholder="e.g. Data Structures, Algorithms, DBMS"
-              />
-            </label>
-            <label className="block text-xs font-medium">
-              Info for Students <span style={{ color: 'var(--eval-muted)' }}>(optional)</span>
-              <textarea
-                className="eval-input mt-1 w-full text-xs"
-                rows={2}
-                value={teacherProfile.bio}
-                onChange={(e) => setTeacherProfile({ ...teacherProfile, bio: e.target.value })}
-                placeholder="Course instructions, office hours, or welcome note"
-              />
-            </label>
-            <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setShowProfileModal(false)} className="eval-btn-secondary h-9 py-1.5 text-xs">
+
+            <div className="flex justify-end gap-2 pt-3 border-t" style={{ borderColor: 'var(--eval-border)' }}>
+              <button type="button" onClick={() => setShowProfileDrawer(false)} className="eval-btn-secondary h-9 py-1.5 text-xs">
                 Cancel
               </button>
               <button type="submit" disabled={savingProfile} className="eval-btn-primary h-9 py-1.5 text-xs">

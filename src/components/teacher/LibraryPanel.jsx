@@ -69,8 +69,18 @@ export default function LibraryPanel({
   onAssignQuiz,
   onLaunchLive,
   view = 'library',
+  initialFolderId = null,
+  onFolderChange = null,
 }) {
-  const [currentFolderId, setCurrentFolderId] = useState(null);
+  const [currentFolderId, setCurrentFolderIdState] = useState(initialFolderId);
+  const setCurrentFolderId = (nextId) => {
+    const normalized = nextId || null;
+    setCurrentFolderIdState(normalized);
+    onFolderChange?.(normalized);
+  };
+  React.useEffect(() => {
+    setCurrentFolderIdState(initialFolderId || null);
+  }, [initialFolderId]);
   const showTrash = view === 'trash';
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState(() => (Object.keys(readCustomOrder()).length ? 'custom' : 'name'));

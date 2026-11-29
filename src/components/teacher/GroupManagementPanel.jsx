@@ -52,8 +52,22 @@ function writeCustomOrder(orderMap) {
   }
 }
 
-export default function GroupManagementPanel({ groups = [], entries = [], onRefresh }) {
-  const [currentGroupId, setCurrentGroupId] = useState(null);
+export default function GroupManagementPanel({
+  groups = [],
+  entries = [],
+  onRefresh,
+  initialGroupId = null,
+  onGroupChange = null,
+}) {
+  const [currentGroupId, setCurrentGroupIdState] = useState(initialGroupId);
+  const setCurrentGroupId = (nextId) => {
+    const normalized = nextId || null;
+    setCurrentGroupIdState(normalized);
+    onGroupChange?.(normalized);
+  };
+  React.useEffect(() => {
+    setCurrentGroupIdState(initialGroupId || null);
+  }, [initialGroupId]);
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState(() => (Object.keys(readCustomOrder()).length ? 'custom' : 'name'));
   const [customOrder, setCustomOrder] = useState(() => readCustomOrder());
