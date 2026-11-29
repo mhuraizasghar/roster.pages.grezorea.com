@@ -87,7 +87,10 @@ function NotFoundPage() {
 function AppShell() {
   const { user } = useAuth();
   const location = useLocation();
-  const isFullSidebarWorkspace = location.pathname === '/teacher' && user?.role === 'teacher';
+  const isFullSidebarWorkspace =
+    (location.pathname === '/teacher' && user?.role === 'teacher') ||
+    location.pathname.startsWith('/teacher/room/') ||
+    location.pathname.startsWith('/room/');
 
   const routes = (
     <Routes>

@@ -697,14 +697,20 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       return { ok: true, count: folderIds.length + quizIds.length };
     }
     if (folderIds.length) {
-      await supabase.from('folders').update({ parent_id: null }).in('parent_id', folderIds).eq('owner_id', ownerId);
-      await supabase.from('quizzes').update({ folder_id: null }).in('folder_id', folderIds).eq('owner_id', ownerId);
-      const { error } = await supabase.from('folders').delete().in('id', folderIds).eq('owner_id', ownerId);
-      if (error) throw error;
+      for (let i = 0; i < folderIds.length; i += 25) {
+        const slice = folderIds.slice(i, i + 25);
+        await supabase.from('folders').update({ parent_id: null }).in('parent_id', slice).eq('owner_id', ownerId);
+        await supabase.from('quizzes').update({ folder_id: null }).in('folder_id', slice).eq('owner_id', ownerId);
+        const { error } = await supabase.from('folders').delete().in('id', slice).eq('owner_id', ownerId);
+        if (error) throw error;
+      }
     }
     if (quizIds.length) {
-      const { error } = await supabase.from('quizzes').delete().in('id', quizIds).eq('owner_id', ownerId);
-      if (error) throw error;
+      for (let i = 0; i < quizIds.length; i += 25) {
+        const slice = quizIds.slice(i, i + 25);
+        const { error } = await supabase.from('quizzes').delete().in('id', slice).eq('owner_id', ownerId);
+        if (error) throw error;
+      }
     }
     return { ok: true, permanent: true, count: folderIds.length + quizIds.length };
   }
@@ -746,8 +752,27 @@ export async function workspaceRequest(method, path, rawBody = {}) {
   if (restoreMatch && method === 'POST' && isSupabaseConfigured && supabase) {
     const ownerId = await getTeacherProfileId();
     if (!ownerId) throw new Error('Your Roster profile is still loading. Sign in again and retry.');
-    const { error } = await supabase.from(restoreMatch[1] === 'quizzes' ? 'quizzes' : 'folders').update({ deleted_at: null }).eq('id', restoreMatch[2]).eq('owner_id', ownerId);
-    if (error) throw error;
+    const isQuizRestore = restoreMatch[1] === 'quizzes';
+    const itemId = restoreMatch[2];
+    if (isQuizRestore) {
+      const { data: qRow } = await supabase.from('quizzes').select('folder_id').eq('id', itemId).eq('owner_id', ownerId).maybeSingle();
+      let clearFolder = false;
+      if (qRow?.folder_id) {
+        const { data: parent } = await supabase.from('folders').select('id,deleted_at').eq('id', qRow.folder_id).maybeSingle();
+        if (!parent || parent.deleted_at) clearFolder = true;
+      }
+      const { error } = await supabase.from('quizzes').update({ deleted_at: null, ...(clearFolder ? { folder_id: null } : {}) }).eq('id', itemId).eq('owner_id', ownerId);
+      if (error) throw error;
+    } else {
+      const { data: fRow } = await supabase.from('folders').select('parent_id').eq('id', itemId).eq('owner_id', ownerId).maybeSingle();
+      let clearParent = false;
+      if (fRow?.parent_id) {
+        const { data: parent } = await supabase.from('folders').select('id,deleted_at').eq('id', fRow.parent_id).maybeSingle();
+        if (!parent || parent.deleted_at) clearParent = true;
+      }
+      const { error } = await supabase.from('folders').update({ deleted_at: null, ...(clearParent ? { parent_id: null } : {}) }).eq('id', itemId).eq('owner_id', ownerId);
+      if (error) throw error;
+    }
     return { ok: true };
   }
 

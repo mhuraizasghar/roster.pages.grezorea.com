@@ -424,8 +424,8 @@ export default function LibraryPanel({
   const handleRestore = async (kind, id) => {
     try {
       await api.post(`/api/library/${kind}/${id}/restore`, {});
+      await onRefresh();
       showToast('Item restored from Trash.');
-      onRefresh();
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -434,8 +434,8 @@ export default function LibraryPanel({
   const handlePermanentDelete = async (kind, id) => {
     try {
       await api.del(`/api/library/${kind}/${id}?permanent=true`);
+      await onRefresh();
       showToast('Permanently deleted.', 'info');
-      onRefresh();
     } catch (err) {
       showToast(err.message, 'error');
     }

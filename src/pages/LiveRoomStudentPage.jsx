@@ -167,7 +167,10 @@ export default function LiveRoomStudentPage() {
   }, [room?.mode, room?.status, room?.questionStartedAt, currentQ?.id, currentQ?.timeLimitSec]);
 
   const handleLeave = async () => {
-    if (!leavingRoomRef.current && window.confirm('Leave this live classroom? Your answers will be saved, but this attempt will not resume.')) {
+    const confirmText = user?.role === 'student'
+      ? 'Leave this live classroom? Your answers are saved and you can rejoin to resume while the session is active.'
+      : 'Leave this live classroom? Your answers will be saved, but guest attempts cannot resume.';
+    if (!leavingRoomRef.current && window.confirm(confirmText)) {
       leavingRoomRef.current = true;
       try {
         const result = await api.post(`/api/rooms/${encodeURIComponent(code)}/leave`, {});
@@ -441,7 +444,7 @@ export default function LiveRoomStudentPage() {
 
             {/* Answer Inputs */}
             {questionKind(currentQ) === 'tf' ? (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2.5">
                 {[
                   { val: true, label: 'True' },
                   { val: false, label: 'False' },
@@ -455,10 +458,11 @@ export default function LiveRoomStudentPage() {
                       type="button"
                       disabled={Boolean(mySaved)}
                       onClick={() => setDraftResponse(opt.val)}
-                      className="p-4 rounded-xl border text-sm font-semibold transition-all text-center"
+                      className="py-2.5 px-4 rounded-md border text-xs sm:text-sm font-medium transition-colors text-center"
                       style={{
                         borderColor: chosen ? 'var(--eval-accent)' : 'var(--eval-border-strong)',
                         backgroundColor: chosen ? 'var(--eval-accent-soft)' : 'var(--eval-bg)',
+                        color: chosen ? 'var(--eval-accent)' : 'var(--eval-ink)',
                       }}
                     >
                       {opt.label}
@@ -468,7 +472,7 @@ export default function LiveRoomStudentPage() {
               </div>
             ) : questionKind(currentQ) === 'short_answer' ? (
               <div>
-                <label htmlFor="liveShortAnswer" className="block text-xs font-medium mb-1.5">
+                <label htmlFor="liveShortAnswer" className="block text-xs font-medium mb-1">
                   Your Answer
                 </label>
                 <input
@@ -478,11 +482,11 @@ export default function LiveRoomStudentPage() {
                   className="eval-input text-sm"
                   value={mySaved ? String(mySaved.response ?? '') : draftResponse}
                   onChange={(e) => setDraftResponse(e.target.value)}
-                  placeholder="Type your response here..."
+                  placeholder="Type your response..."
                 />
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {(currentQ.options || []).map((opt, idx) => {
                   const chosen = mySaved
                     ? Array.isArray(mySaved.response)
@@ -506,13 +510,13 @@ export default function LiveRoomStudentPage() {
                       onClick={() =>
                         currentQ.multiSelect ? toggleMultiOption(idx) : setDraftResponse(idx)
                       }
-                      className="w-full text-left px-3 py-2.5 rounded-lg border text-xs sm:text-sm font-medium transition-colors flex items-center gap-2.5"
+                      className="w-full text-left px-3 py-2 rounded-md border text-xs sm:text-sm transition-colors flex items-center gap-2.5"
                       style={{
                         borderColor: revealedCorrect
                           ? 'var(--status-pass)'
                           : chosen
                             ? 'var(--eval-accent)'
-                            : 'var(--eval-border-strong)',
+                            : 'var(--eval-border)',
                         backgroundColor: revealedCorrect
                           ? 'var(--status-pass-soft)'
                           : chosen
@@ -520,10 +524,21 @@ export default function LiveRoomStudentPage() {
                             : 'var(--eval-bg)',
                       }}
                     >
-                      <span className="w-5 h-5 rounded border flex items-center justify-center text-[10px] font-mono shrink-0" style={{ borderColor: 'var(--eval-border-strong)' }}>
+                      <span
+                        className="w-5 h-5 rounded flex items-center justify-center text-[10px] font-mono font-semibold shrink-0 border"
+                        style={{
+                          borderColor: revealedCorrect
+                            ? 'var(--status-pass)'
+                            : chosen
+                              ? 'var(--eval-accent)'
+                              : 'var(--eval-border-strong)',
+                          backgroundColor: chosen ? 'var(--eval-accent)' : 'transparent',
+                          color: chosen ? '#ffffff' : 'var(--eval-muted)',
+                        }}
+                      >
                         {String.fromCharCode(65 + idx)}
                       </span>
-                      <span className="flex-1">{opt}</span>
+                      <span className="flex-1 leading-snug">{opt}</span>
                     </button>
                   );
                 })}
@@ -532,34 +547,30 @@ export default function LiveRoomStudentPage() {
 
             {/* Submit or Locked Banner */}
             {mySaved ? (
-              <div className="p-4 rounded-xl border space-y-2" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}>
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  <Lock className="w-3.5 h-3.5" style={{ color: 'var(--eval-accent)' }} />
-                  Answer locked for Question {activeIdx + 1}
+              <div className="px-3 py-2 rounded-md border space-y-1.5 text-xs" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <Lock className="w-3.5 h-3.5" style={{ color: 'var(--eval-accent)' }} />
+                    Answer saved
+                  </span>
+                  {(myFeedback || room.revealedCurrent) && mySaved.isCorrect !== null && (
+                    <span className="font-semibold inline-flex items-center gap-1" style={{ color: mySaved.isCorrect ? 'var(--status-pass)' : 'var(--status-fail)' }}>
+                      {mySaved.isCorrect ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                      {mySaved.isCorrect ? `+${mySaved.awardedPoints} pts` : '0 pts'}
+                    </span>
+                  )}
                 </div>
-                {(myFeedback || room.revealedCurrent) && (
-                  <div className="text-xs space-y-1">
-                    {mySaved.isCorrect !== null && (
-                      <div className="font-semibold flex items-center gap-1.5" style={{ color: mySaved.isCorrect ? 'var(--status-pass)' : 'var(--status-fail)' }}>
-                        {mySaved.isCorrect ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
-                        {mySaved.isCorrect
-                          ? `Correct (+${mySaved.awardedPoints} pts)`
-                          : 'Incorrect (0 pts)'}
-                      </div>
-                    )}
-                    {(myFeedback?.explanation || currentQ.explanation) && (
-                      <p style={{ color: 'var(--eval-muted)' }}>
-                        {myFeedback?.explanation || currentQ.explanation}
-                      </p>
-                    )}
-                  </div>
+                {(myFeedback || room.revealedCurrent) && (myFeedback?.explanation || currentQ.explanation) && (
+                  <p style={{ color: 'var(--eval-muted)' }}>
+                    {myFeedback?.explanation || currentQ.explanation}
+                  </p>
                 )}
               </div>
             ) : (
-              <div className="flex justify-end">
-                <button type="submit" disabled={submitting} className="eval-btn-primary w-full sm:w-auto">
-                  <Send className="w-4 h-4" />
-                  {submitting ? 'Submitting...' : 'Submit Answer'}
+              <div className="flex justify-end pt-1">
+                <button type="submit" disabled={submitting} className="eval-btn-primary h-8 px-4 text-xs">
+                  <Send className="w-3.5 h-3.5" />
+                  {submitting ? 'Submitting...' : 'Submit'}
                 </button>
               </div>
             )}
