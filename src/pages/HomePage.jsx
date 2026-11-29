@@ -59,13 +59,13 @@ export default function HomePage() {
           </p>
 
           {/* Get started and live-room entry */}
-          <div className="max-w-3xl mx-auto pt-3 flex flex-col sm:flex-row items-stretch gap-3">
+          <div className="max-w-2xl mx-auto pt-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
             <Link
               to={user ? (user.role === 'teacher' ? '/teacher' : '/student') : '/teacher/signup'}
-              className="eval-btn-secondary sm:w-44 px-4 text-sm shrink-0"
+              className="eval-btn-secondary py-2.5 px-4 text-xs shrink-0 justify-center"
             >
               {user ? 'Open Dashboard' : 'Get Started'}
-              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+              <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
             </Link>
             <form id="join" onSubmit={handleQuickJoin} className="flex min-w-0 flex-1 items-stretch gap-2">
               <input
@@ -75,9 +75,9 @@ export default function HomePage() {
                 placeholder="Have a live room code? Enter code"
                 maxLength={12}
                 aria-label="Live room code"
-                className="eval-input min-w-0 flex-1 font-mono uppercase tracking-wider text-xs text-center sm:text-left"
+                className="eval-input min-w-0 flex-1 py-2 font-mono uppercase tracking-wider text-xs text-center sm:text-left"
               />
-              <button type="submit" className="eval-btn-primary min-w-32 px-4 text-xs shrink-0">
+              <button type="submit" className="eval-btn-primary py-2.5 px-4 text-xs shrink-0">
                 Join Room
                 <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
               </button>
@@ -165,7 +165,7 @@ export default function HomePage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-28">
         <div className="max-w-2xl mb-10">
           <div className="text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--eval-accent)' }}>
-            Two Distinct Portals
+            TWO DISTINCT PORTALS
           </div>
           <h2 className="text-2xl sm:text-3xl font-semibold mt-1">
             Purpose-built experiences for teaching and assessment
@@ -174,74 +174,96 @@ export default function HomePage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
           {/* Instructor Card */}
-          <div className="eval-card rounded-none min-h-[360px] h-full p-6 sm:p-8 flex flex-col justify-between gap-6">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--eval-accent)' }}>
-                  For Instructors
+          <div className="eval-card eval-card-hover p-6 sm:p-7 flex flex-col justify-between gap-6">
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: 'var(--eval-border)' }}>
+                <span className="font-mono text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--eval-accent)' }}>
+                  01 &middot; FOR INSTRUCTORS
                 </span>
                 <BookOpen className="w-4 h-4" strokeWidth={1.75} style={{ color: 'var(--eval-accent)' }} />
               </div>
-              <h3 className="text-xl font-semibold">Author, roster, and deliver from one workspace</h3>
-              <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--eval-muted)' }}>
-                Build reusable subject folders, import class rosters via CSV, publish timed self-paced assignments, and direct live classrooms with full control over reveal timing.
-              </p>
-              <ul className="space-y-2 pt-2 text-xs" style={{ color: 'var(--eval-ink)' }}>
+
+              <div className="space-y-2">
+                <h3 className="text-xl font-semibold">Manage subjects, rosters, and live assessments</h3>
+                <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--eval-muted)' }}>
+                  Organize your entire course catalog, classroom assignments, and quizzes in one structured workspace.
+                </p>
+              </div>
+
+              <div className="grid gap-3 pt-1">
                 {[
-                  'Open sign-up with verified email or Google sign-in',
-                  'Nested subject folders with search and soft-delete Trash',
-                  'Per-student deadline extensions and attempt overrides',
-                  'Item-level accuracy breakdown and formula-safe CSV export',
-                ].map((pt) => (
-                  <li key={pt} className="flex items-start gap-2">
-                    <Check className="w-3.5 h-3.5 mt-0.5 shrink-0" strokeWidth={2} style={{ color: 'var(--eval-accent)' }} />
-                    <span>{pt}</span>
-                  </li>
+                  ['01', 'Subject & Folder Catalogs', 'Manage classroom assignments, quizzes, and course materials in nested Subject folders with CSV/JSON folder-map import and Trash recovery.'],
+                  ['02', 'Verified Roster & Groups', 'Import students via CSV, organize class groups, send invitations, and track Verified acceptance status in real time.'],
+                  ['03', 'Live Rooms, Overrides & Teams', 'Direct live sessions, grant per-student extensions, export formula-safe CSV grades, and manage collaborators or workspace transfers.'],
+                ].map(([num, title, desc]) => (
+                  <div
+                    key={num}
+                    className="p-3.5 rounded-lg border space-y-1"
+                    style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[11px] font-semibold" style={{ color: 'var(--eval-accent)' }}>{num}</span>
+                      <span className="text-xs font-semibold" style={{ color: 'var(--eval-ink)' }}>{title}</span>
+                    </div>
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--eval-muted)' }}>{desc}</p>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-3">
-              <Link to="/teacher/signup" className="eval-btn-primary text-xs">
+
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              <Link to="/teacher/signup" className="eval-btn-primary py-2 px-4 text-xs">
                 Sign up for free <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
               </Link>
-              <Link to="/guide/instructors" className="eval-btn-secondary text-xs">
+              <Link to="/guide/instructors" className="eval-btn-secondary py-2 px-4 text-xs">
                 Instructor Guide
               </Link>
             </div>
           </div>
 
           {/* Student Card */}
-          <div className="eval-card rounded-none min-h-[360px] h-full p-6 sm:p-8 flex flex-col justify-between gap-6">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--eval-muted)' }}>
-                  For Students
+          <div className="eval-card eval-card-hover p-6 sm:p-7 flex flex-col justify-between gap-6">
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: 'var(--eval-border)' }}>
+                <span className="font-mono text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--eval-accent)' }}>
+                  02 &middot; FOR STUDENTS
                 </span>
-                <Users className="w-4 h-4" strokeWidth={1.75} style={{ color: 'var(--eval-muted)' }} />
+                <Users className="w-4 h-4" strokeWidth={1.75} style={{ color: 'var(--eval-accent)' }} />
               </div>
-              <h3 className="text-xl font-semibold">Invitation-only access across every class</h3>
-              <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--eval-muted)' }}>
-                No browsing for instructors or juggling enrollment keys. Sign in with your verified Google account or a 6-digit email code to see every live room and assignment shared with you.
-              </p>
-              <ul className="space-y-2 pt-2 text-xs" style={{ color: 'var(--eval-ink)' }}>
+
+              <div className="space-y-2">
+                <h3 className="text-xl font-semibold">Invitation-only access across every class</h3>
+                <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--eval-muted)' }}>
+                  Accept your instructor&apos;s email invitation with Google or a 6-digit OTP to unlock your unified student dashboard.
+                </p>
+              </div>
+
+              <div className="grid gap-3 pt-1">
                 {[
-                  'Responsive phone-first UI for joining live classrooms',
-                  'Cross-teacher dashboard uniting assignments and grades',
-                  'Automatic server-side progress saving across reconnects',
-                  'Clean post-submission breakdown when released by instructor',
-                ].map((pt) => (
-                  <li key={pt} className="flex items-start gap-2">
-                    <Check className="w-3.5 h-3.5 mt-0.5 shrink-0" strokeWidth={2} style={{ color: 'var(--stone-brown)' }} />
-                    <span>{pt}</span>
-                  </li>
+                  ['01', 'Instant Invitation Acceptance', 'Verify your account via Google or one-time email code to automatically accept pending roster invitations.'],
+                  ['02', 'Unified Subject Catalog', 'Browse all course materials, classroom tasks, and assigned quizzes organized by Subject across every instructor.'],
+                  ['03', 'Live Rooms & Saved Progress', 'Join live classrooms with a room code, save assignment answers automatically, and review released grade breakdowns.'],
+                ].map(([num, title, desc]) => (
+                  <div
+                    key={num}
+                    className="p-3.5 rounded-lg border space-y-1"
+                    style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[11px] font-semibold" style={{ color: 'var(--eval-accent)' }}>{num}</span>
+                      <span className="text-xs font-semibold" style={{ color: 'var(--eval-ink)' }}>{title}</span>
+                    </div>
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--eval-muted)' }}>{desc}</p>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-3">
-              <Link to="/student/login" className="eval-btn-primary text-xs">
+
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              <Link to="/student/login" className="eval-btn-primary py-2 px-4 text-xs">
                 Student Login <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
               </Link>
-              <Link to="/guide/students" className="eval-btn-secondary text-xs">
+              <Link to="/guide/students" className="eval-btn-secondary py-2 px-4 text-xs">
                 Student Guide
               </Link>
             </div>
@@ -253,7 +275,7 @@ export default function HomePage() {
       <section id="workflow" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-28">
         <div className="max-w-2xl mb-10">
           <div className="text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--eval-accent)' }}>
-            Core Architecture
+            CORE ARCHITECTURE
           </div>
           <h2 className="text-2xl sm:text-3xl font-semibold mt-1">
             Engineered for academic integrity and zero friction
@@ -265,14 +287,14 @@ export default function HomePage() {
             {
               step: '01',
               icon: Users,
-              title: 'Email Roster Control',
-              desc: 'Add students individually or via CSV import. Verified student accounts connect across institutions automatically.',
+              title: 'Verified Roster & Groups',
+              desc: 'Add students individually or via CSV, assign class groups, send invitations, and track Verified acceptance status.',
             },
             {
               step: '02',
               icon: FolderTree,
-              title: 'File-System Library',
-              desc: 'Organize subjects and nested folders with search, sorting, duplication, and soft-delete Trash recovery.',
+              title: 'Subject & Folder Management',
+              desc: 'Manage all classroom assignments, quizzes, and course catalogs inside nested Subject folders with CSV/JSON import and Trash recovery.',
             },
             {
               step: '03',
@@ -421,35 +443,27 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 6. Obsidian & Night Bordeaux Security Band */}
+      {/* 6. Security & Isolation */}
       <section id="security" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-24">
-        <div
-          className="rounded-xl border p-8 sm:p-12 space-y-8"
-          style={{
-            backgroundColor: '#0a0908',
-            borderColor: 'rgba(169, 146, 125, 0.25)',
-            color: '#f2f4f3',
-          }}
-        >
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b" style={{ borderColor: 'rgba(169, 146, 125, 0.2)' }}>
+        <div className="eval-card p-6 sm:p-10 space-y-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: '#a9927d' }}>
-                Security &amp; Isolation
+              <div className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--eval-accent)' }}>
+                SECURITY &amp; ISOLATION
               </div>
-              <h2 className="text-2xl sm:text-3xl font-semibold" style={{ color: '#f2f4f3' }}>
+              <h2 className="text-2xl sm:text-3xl font-semibold" style={{ color: 'var(--eval-ink)' }}>
                 Designed for high-trust academic environments
               </h2>
             </div>
             <Link
               to="/security"
-              className="font-mono text-xs px-3 py-1.5 rounded border self-start md:self-auto inline-flex items-center gap-1.5 hover:opacity-90"
-              style={{ borderColor: 'rgba(169, 146, 125, 0.3)', backgroundColor: '#49111c', color: '#f2f4f3' }}
+              className="eval-btn-secondary py-2 px-3.5 text-xs self-start md:self-auto"
             >
-              Security Architecture <ArrowRight className="w-3 h-3" />
+              Security Architecture <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {[
               {
                 title: 'Zero Answer Leakage',
@@ -464,12 +478,16 @@ export default function HomePage() {
                 desc: 'Instructors maintain strictly isolated libraries, rosters, and gradebooks—even when teaching the same student.',
               },
             ].map((item) => (
-              <div key={item.title} className="space-y-2">
-                <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: '#f2f4f3' }}>
-                  <Lock className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: '#a9927d' }} />
+              <div
+                key={item.title}
+                className="p-4 rounded-lg border space-y-2"
+                style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}
+              >
+                <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--eval-ink)' }}>
+                  <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} style={{ color: 'var(--eval-accent)' }} />
                   {item.title}
                 </div>
-                <p className="text-xs leading-relaxed" style={{ color: '#a9927d' }}>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--eval-muted)' }}>
                   {item.desc}
                 </p>
               </div>
@@ -487,10 +505,10 @@ export default function HomePage() {
           Create an instructor account in under a minute, or sign in through your instructor&apos;s verified student roster.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-          <Link to="/teacher/signup" className="eval-btn-primary px-6 py-3 text-sm">
-            Sign up for free <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+          <Link to="/teacher/signup" className="eval-btn-primary py-2.5 px-5 text-xs">
+            Sign up for free <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
           </Link>
-          <Link to="/student/login" className="eval-btn-secondary px-6 py-3 text-sm">
+          <Link to="/student/login" className="eval-btn-secondary py-2.5 px-5 text-xs">
             Student Login
           </Link>
         </div>

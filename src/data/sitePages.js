@@ -13,21 +13,21 @@ export const SITE_PAGES = {
     secondaryCta: { label: 'Instructor Guide', to: '/guide/instructors' },
     sections: [
       {
-        heading: 'File-System Quiz Library',
-        body: 'Organize assessments into subjects and arbitrarily nested folders. Search across titles and subjects, sort by name or last updated timestamp, duplicate quizzes into drafts, and recover accidentally removed items from Trash before permanent deletion.',
+        heading: 'Subject & Folder Management System',
+        body: 'Manage all classroom assignments, quizzes, and course catalogs inside nested Subject folders. Search across titles and subjects, import folder structures from CSV or JSON, sort by name or last updated timestamp, duplicate quizzes into drafts, and recover accidentally removed items from Trash.',
         bullets: [
-          'Subject containers and nested folder hierarchy with breadcrumbs',
-          'Move folders and quizzes cleanly across locations',
-          'Soft-delete Trash with one-click restore or permanent purge',
+          'Subject containers and nested folder hierarchy for course catalogs, materials, and tasks',
+          'Bulk folder-map import from CSV or JSON with live progress tracking',
+          'Soft-delete Trash with bulk restore or permanent purge',
         ],
       },
       {
-        heading: 'Email Roster Access Control',
-        body: 'Students never browse instructors or search for public classes. Adding a student email to your roster is the single action that links them to your live rooms and assignments across institutions.',
+        heading: 'Verified Roster & Invitation Acceptance',
+        body: 'Students never browse instructors or search for public classes. Adding a student email to your roster sends a workspace invitation, and once the student signs in via Google or OTP, their status automatically updates to Verified.',
         bullets: [
           'Single email add and bulk CSV or pasted list import',
-          'Automatic lowercase trimming, duplicate detection, and malformed email rejection',
-          'Class sections and groups for targeted quiz distribution',
+          'Automatic lowercase trimming, duplicate detection, and Verified status tracking',
+          'Class sections and groups for targeted quiz and course distribution',
         ],
       },
       {
@@ -140,7 +140,7 @@ export const SITE_PAGES = {
     title: 'Server-Enforced Access & Zero Answer Leakage',
     lead: 'Designed for high-trust classroom testing where exam keys, roster access, and portal roles must be verified on the server.',
     primaryCta: { label: 'Data Retention Policy', to: '/data-retention' },
-    secondaryCta: { label: 'System Status', to: '/status' },
+    secondaryCta: { label: 'Platform Overview', to: '/features' },
     sections: [
       {
         heading: 'Answer Key Stripping',
@@ -174,8 +174,8 @@ export const SITE_PAGES = {
         body: 'Open the Student Roster tab to add student emails one at a time, paste a list, or upload a CSV file with email, name, and group columns. Pending students automatically activate the first time they sign in.',
       },
       {
-        heading: '3. Author Quizzes & Publish',
-        body: 'Create subject folders in Quiz Library, add questions across all four supported types, and either click Assign for self-paced deadlines or Live Room for real-time pacing.',
+        heading: '3. Manage Subjects, Course Catalogs & Assessments',
+        body: 'Organize Subject folders in your Library to manage all classroom assignments, quizzes, and course materials. Import nested folder maps via CSV/JSON, publish self-paced tasks, or launch Live Rooms.',
       },
     ],
   },
@@ -206,7 +206,7 @@ export const SITE_PAGES = {
     eyebrow: 'Help Center',
     title: 'Support & Frequently Asked Questions',
     lead: 'Answers to common account, roster, email delivery, and live classroom questions for instructors and students.',
-    primaryCta: { label: 'System Status', to: '/status' },
+    primaryCta: { label: 'Instructor Guide', to: '/guide/instructors' },
     secondaryCta: { label: 'Student Login', to: '/student/login' },
     special: 'support-faq',
     sections: [],
@@ -217,27 +217,21 @@ export const SITE_PAGES = {
     title: 'Platform Changelog',
     lead: 'Recent milestones, security improvements, and capability updates shipped on Roster.',
     primaryCta: { label: 'Explore Features', to: '/features' },
-    secondaryCta: { label: 'System Status', to: '/status' },
+    secondaryCta: { label: 'Security Overview', to: '/security' },
     sections: [
       {
-        heading: 'v2.0 — Roster Enterprise Classroom Release',
-        body: 'Complete architectural rebuild introducing dual-portal role isolation, roster-gated OTP and Google sign-in, nested folder quiz library with soft-delete Trash, immutable QuizVersion snapshots, four live room modes with WebSocket sync, projector presentation mode, and branded transactional email notifications.',
+        heading: 'v2.2 — Subject Course Catalogs, Bulk Operations & Verified Invitations',
+        body: 'Upgraded folder management into a complete Subject & Course Catalog system for managing classroom assignments, quizzes, and materials; added CSV/JSON folder-map imports, live progress overlays, automatic student invitation acceptance with Verified roster status, and clean corporate email templates.',
       },
       {
         heading: 'v2.1 — Reporting, Roster Search & Overrides',
         body: 'Added live roster search and status filters, roster CSV export, printable PDF/report layouts, manual short-answer grading overrides with email notifications, and per-student assignment deadline extensions.',
       },
+      {
+        heading: 'v2.0 — Roster Enterprise Classroom Release',
+        body: 'Complete architectural rebuild introducing dual-portal role isolation, roster-gated OTP and Google sign-in, nested folder quiz library with soft-delete Trash, immutable QuizVersion snapshots, four live room modes with WebSocket sync, projector presentation mode, and branded transactional email notifications.',
+      },
     ],
-  },
-
-  status: {
-    eyebrow: 'Operations',
-    title: 'System Status',
-    lead: 'Live operational health across Roster API endpoints, real-time WebSocket room sync, and transactional email delivery.',
-    primaryCta: { label: 'Support & FAQs', to: '/support' },
-    secondaryCta: { label: 'Return Home', to: '/' },
-    special: 'system-status',
-    sections: [],
   },
 
   privacy: {

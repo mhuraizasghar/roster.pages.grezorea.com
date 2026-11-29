@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -6,10 +6,8 @@ import {
   Check,
   ChevronDown,
   Download,
-  RefreshCw,
 } from 'lucide-react';
 import { SITE_PAGES } from '../data/sitePages';
-import { api } from '../lib/api';
 
 const SUPPORT_FAQS = [
   {
@@ -57,13 +55,12 @@ const SITEMAP_GROUPS = [
     ],
   },
   {
-    title: 'Resources & Operations',
+    title: 'Resources',
     links: [
       { label: 'Instructor Guide & CSV Template', to: '/guide/instructors' },
       { label: 'Student Guide', to: '/guide/students' },
       { label: 'Support & FAQs', to: '/support' },
       { label: 'Release Notes', to: '/changelog' },
-      { label: 'System Status', to: '/status' },
     ],
   },
   {
@@ -80,44 +77,6 @@ const SITEMAP_GROUPS = [
 export default function SitePage({ pageKey }) {
   const page = SITE_PAGES[pageKey];
   const [openFaq, setOpenFaq] = useState(0);
-  const [statusData, setStatusData] = useState({
-    loading: true,
-    apiOk: false,
-    mailerConfigured: false,
-    fromEmail: '',
-    checkedAt: null,
-  });
-
-  const checkSystemStatus = async () => {
-    setStatusData((prev) => ({ ...prev, loading: true }));
-    try {
-      const [health, mailerRes] = await Promise.all([
-        api.get('/api/health'),
-        api.get('/api/mailer/status').catch(() => null),
-      ]);
-      setStatusData({
-        loading: false,
-        apiOk: Boolean(health?.ok),
-        mailerConfigured: Boolean(mailerRes?.mailer?.configured ?? health?.mailerConfigured),
-        fromEmail: mailerRes?.mailer?.fromEmail || '',
-        checkedAt: health?.timestamp || new Date().toISOString(),
-      });
-    } catch {
-      setStatusData({
-        loading: false,
-        apiOk: false,
-        mailerConfigured: false,
-        fromEmail: '',
-        checkedAt: new Date().toISOString(),
-      });
-    }
-  };
-
-  useEffect(() => {
-    if (page?.special === 'system-status') {
-      checkSystemStatus();
-    }
-  }, [page?.special]);
 
   const downloadCsvTemplate = () => {
     const csv = [
@@ -195,54 +154,6 @@ export default function SitePage({ pageKey }) {
           <button type="button" onClick={downloadCsvTemplate} className="eval-btn-secondary text-xs shrink-0">
             <Download className="w-3.5 h-3.5" strokeWidth={1.75} /> Download CSV Template
           </button>
-        </div>
-      )}
-
-      {/* System Status Special Widget */}
-      {page.special === 'system-status' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold">Service Health Checks</h2>
-            <button type="button" onClick={checkSystemStatus} className="eval-btn-secondary py-1.5 px-3 text-xs">
-              <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} /> Refresh
-            </button>
-          </div>
-          <div className="eval-card divide-y" style={{ borderColor: 'var(--eval-border)' }}>
-            {[
-              {
-                name: 'REST API & Session Auth',
-                desc: 'Authentication, rosters, library, assignments, and reporting endpoints',
-                ok: statusData.apiOk,
-              },
-              {
-                name: 'WebSocket Live Classroom Hub',
-                desc: 'Real-time question pacing, response distributions, and challenge timers',
-                ok: statusData.apiOk,
-              },
-              {
-                name: 'Transactional Email Delivery',
-                desc: statusData.fromEmail
-                  ? `Verification, OTP codes, recovery links, and results via ${statusData.fromEmail}`
-                  : 'Verification, one-time login codes, password recovery, and grade alerts',
-                ok: statusData.mailerConfigured,
-              },
-            ].map((svc) => (
-              <div key={svc.name} className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="text-sm font-semibold">{svc.name}</div>
-                  <div className="text-xs" style={{ color: 'var(--eval-muted)' }}>{svc.desc}</div>
-                </div>
-                <span className={statusData.loading ? 'eval-badge eval-badge-neutral' : svc.ok ? 'eval-badge eval-badge-pass' : 'eval-badge eval-badge-warn'}>
-                  {statusData.loading ? 'Checking...' : svc.ok ? 'Operational' : 'Standby'}
-                </span>
-              </div>
-            ))}
-          </div>
-          {statusData.checkedAt && (
-            <div className="text-[11px] font-mono" style={{ color: 'var(--eval-muted)' }}>
-              Last checked: {new Date(statusData.checkedAt).toLocaleString()}
-            </div>
-          )}
         </div>
       )}
 

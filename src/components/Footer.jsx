@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
-import { Monitor, Sun, Moon, Globe } from 'lucide-react';
+import { Monitor, Sun, Moon } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 
 const FOOTER_ROW_1 = [
@@ -44,7 +44,6 @@ const FOOTER_ROW_1 = [
     links: [
       { label: 'Security', to: '/security' },
       { label: 'Data Retention', to: '/data-retention' },
-      { label: 'System Status', to: '/status' },
     ],
   },
 ];
@@ -74,13 +73,6 @@ const FOOTER_ROW_2 = [
     ],
   },
   {
-    heading: 'Operations',
-    links: [
-      { label: 'Status', to: '/status' },
-      { label: 'Architecture', to: '/architecture' },
-    ],
-  },
-  {
     heading: 'Legal',
     links: [
       { label: 'Terms of Service', to: '/terms' },
@@ -92,7 +84,6 @@ const FOOTER_ROW_2 = [
 
 export default function Footer() {
   const { theme, setTheme } = useTheme();
-  const [lang, setLang] = useState('English');
 
   const renderLink = (item) => {
     if (item.href) {
@@ -165,7 +156,7 @@ export default function Footer() {
               ))}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-6">
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-6">
               {FOOTER_ROW_2.map((col) => (
                 <div key={col.heading} className="space-y-2.5">
                   <div className="text-[11px] font-medium" style={{ color: 'var(--eval-muted)' }}>
@@ -236,29 +227,6 @@ export default function Footer() {
                 );
               })}
             </div>
-
-            {/* Language Selector */}
-            <label
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer"
-              style={{
-                borderColor: 'var(--eval-border)',
-                backgroundColor: 'var(--eval-surface)',
-                color: 'var(--eval-ink)',
-              }}
-            >
-              <Globe className="w-3.5 h-3.5" style={{ color: 'var(--eval-muted)' }} />
-              <select
-                value={lang}
-                onChange={(e) => setLang(e.target.value)}
-                aria-label="Language"
-                className="bg-transparent text-xs outline-none cursor-pointer"
-              >
-                <option value="English">English</option>
-                <option value="Urdu">Urdu</option>
-                <option value="Arabic">Arabic</option>
-                <option value="Spanish">Spanish</option>
-              </select>
-            </label>
           </div>
 
           <div className="flex flex-wrap items-center gap-5">
