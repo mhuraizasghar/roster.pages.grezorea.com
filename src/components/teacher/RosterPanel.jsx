@@ -245,15 +245,15 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
       <div className="py-1 flex flex-wrap items-center justify-between gap-3" style={{ backgroundColor: 'var(--eval-bg)' }}>
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-1 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search student or email..."
                 aria-label="Search roster"
-                className="h-8 pl-6 pr-2 py-1 text-xs w-52 bg-transparent border-0 border-b rounded-none focus:outline-none transition-colors"
-                style={{ borderColor: 'var(--eval-border-strong)', color: 'var(--eval-ink)' }}
+                className="h-8 pl-8 pr-3 py-1 text-xs w-52 border rounded focus:outline-none transition-colors"
+                style={{ borderColor: 'var(--eval-border-strong)', backgroundColor: 'var(--eval-surface)', color: 'var(--eval-ink)' }}
               />
             </div>
             <select

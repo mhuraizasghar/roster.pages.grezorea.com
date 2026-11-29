@@ -533,25 +533,25 @@ export default function LibraryPanel({
             <span className="text-xs" style={{ color: 'var(--eval-muted)' }}>{trashCount} items</span>
           </div>
         ) : (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
             <div className="relative min-w-0 flex-1">
-              <Search className="h-3.5 w-3.5 absolute left-1 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
+              <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--eval-muted)' }} />
               <input
                 type="text"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search library…"
                 aria-label="Search library"
-                className="w-full h-8 pl-6 pr-2 py-1 text-xs bg-transparent border-0 border-b rounded-none focus:outline-none transition-colors"
-                style={{ borderColor: 'var(--eval-border-strong)', color: 'var(--eval-ink)' }}
+                className="w-full h-8 pl-8 pr-3 py-1 text-xs border rounded focus:outline-none transition-colors"
+                style={{ borderColor: 'var(--eval-border-strong)', backgroundColor: 'var(--eval-surface)', color: 'var(--eval-ink)' }}
               />
             </div>
             <select
               value={sortBy}
               onChange={(event) => setSortBy(event.target.value)}
               aria-label="Sort library"
-              className="h-8 px-1 py-1 text-xs bg-transparent border-0 border-b rounded-none focus:outline-none lg:w-44"
-              style={{ borderColor: 'var(--eval-border-strong)', color: 'var(--eval-ink)' }}
+              className="h-8 px-2.5 py-1 text-xs border rounded focus:outline-none lg:w-44"
+              style={{ borderColor: 'var(--eval-border-strong)', backgroundColor: 'var(--eval-surface)', color: 'var(--eval-ink)' }}
             >
               <option value="custom">Sort: Custom Order</option>
               <option value="name">Sort: Name</option>
@@ -560,7 +560,7 @@ export default function LibraryPanel({
             <ActionMenu
               label="Library actions"
               trigger={<><Plus className="h-3.5 w-3.5"/>Library actions<ChevronDown className="h-3.5 w-3.5"/></>}
-              triggerClassName="eval-btn-primary h-8 py-1 px-3 text-xs rounded-none shrink-0"
+              triggerClassName="inline-flex items-center gap-1.5 h-8 py-1 px-3 text-xs font-medium rounded shrink-0 border transition-colors cursor-pointer bg-[#2c2623] text-[#f2f4f3] border-[#2c2623] hover:bg-[#3d3531]"
               items={[
                 {label:'New quiz',icon:Plus,onSelect:handleCreateQuiz},
                 {label:selectionMode?'Done selecting':'Select items',icon:CheckSquare,onSelect:()=>{if(selectionMode){setSelectionMode(false);setSelectedKeys(new Set());}else{setSelectionMode(true);}}},

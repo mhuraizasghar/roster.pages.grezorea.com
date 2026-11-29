@@ -108,12 +108,12 @@ export default function Navbar() {
 
         {platformOpen && (
           <>
-          <button type="button" aria-label="Close navigation menu" onClick={() => setPlatformOpen(false)} className="fixed inset-0 top-16 z-30 cursor-default bg-black/5 backdrop-blur-[3px]" />
-          <div className="absolute left-0 right-0 top-full z-50 border-y shadow-lg" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-surface)' }}>
+          <button type="button" aria-label="Close navigation menu" onClick={() => setPlatformOpen(false)} className="fixed inset-0 top-16 z-30 cursor-default bg-black/10 backdrop-blur-md" />
+          <div className="absolute left-0 right-0 top-full z-50 border-y shadow-lg" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}>
             <div className="max-w-7xl mx-auto px-6 lg:px-8 py-6 grid grid-cols-1 sm:grid-cols-3 gap-6">
               {platformGroups.map((group) => <section key={group.title} aria-label={group.title}>
-                <h2 className="text-[11px] font-semibold uppercase tracking-wider mb-2 px-3" style={{ color: 'var(--eval-muted)' }}>{group.title}</h2>
-                <div className="grid gap-0.5">{group.links.map(([label, to]) => <Link key={label} to={to} className="menu-link rounded-md px-3 py-2 text-sm" style={{ color: 'var(--eval-ink)' }}>{label}</Link>)}</div>
+                <h2 className="text-[11px] font-medium uppercase tracking-wider mb-2 px-3" style={{ color: 'var(--eval-muted)' }}>{group.title}</h2>
+                <div className="grid gap-0.5">{group.links.map(([label, to]) => <Link key={label} to={to} className="menu-link rounded px-3 py-1.5 text-xs sm:text-sm font-normal transition-colors hover:text-[var(--eval-ink)]" style={{ color: 'var(--eval-muted)' }}>{label}</Link>)}</div>
               </section>)}
             </div>
           </div>
@@ -143,43 +143,51 @@ export default function Navbar() {
               </button>
 
               {profileOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 top-12 w-64 rounded-lg border p-2 shadow-lg"
-                  style={{
-                    borderColor: 'var(--eval-border)',
-                    backgroundColor: 'var(--eval-surface)',
-                  }}
-                >
-                  <div className="px-3 py-2.5 border-b mb-1" style={{ borderColor: 'var(--eval-border)' }}>
-                    <p className="text-sm font-semibold truncate" style={{ color: 'var(--eval-ink)' }}>
-                      {user.displayName}
-                    </p>
-                    <p className="text-xs truncate mt-0.5" style={{ color: 'var(--eval-muted)' }}>
-                      {user.email}
-                    </p>
-                  </div>
-                  <Link
-                    to={dashboardPath}
-                    role="menuitem"
-                    onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2.5 rounded-md text-xs font-medium hover:opacity-80"
-                    style={{ color: 'var(--eval-ink)' }}
-                  >
-                    <LayoutDashboard className="w-4 h-4" strokeWidth={1.75} />
-                    {user.role === 'teacher' ? 'Teacher Workspace' : 'Student Dashboard'}
-                  </Link>
+                <>
                   <button
                     type="button"
-                    role="menuitem"
-                    onClick={handleLogout}
-                    className="w-full flex items-center gap-2 px-3 py-2.5 rounded-md text-xs font-medium hover:opacity-80"
-                    style={{ color: 'var(--eval-ink)' }}
+                    aria-label="Close profile menu"
+                    onClick={() => setProfileOpen(false)}
+                    className="fixed inset-0 top-16 z-30 cursor-default bg-black/10 backdrop-blur-md"
+                  />
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-12 z-50 w-64 rounded border p-2 shadow-lg"
+                    style={{
+                      borderColor: 'var(--eval-border)',
+                      backgroundColor: 'var(--eval-bg)',
+                    }}
                   >
-                    <LogOut className="w-4 h-4" strokeWidth={1.75} />
-                    Sign out
-                  </button>
-                </div>
+                    <div className="px-3 py-2.5 border-b mb-1" style={{ borderColor: 'var(--eval-border)' }}>
+                      <p className="text-sm font-medium truncate" style={{ color: 'var(--eval-ink)' }}>
+                        {user.displayName}
+                      </p>
+                      <p className="text-xs truncate mt-0.5" style={{ color: 'var(--eval-muted)' }}>
+                        {user.email}
+                      </p>
+                    </div>
+                    <Link
+                      to={dashboardPath}
+                      role="menuitem"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded text-xs font-normal transition-colors hover:text-[var(--eval-ink)]"
+                      style={{ color: 'var(--eval-muted)' }}
+                    >
+                      <LayoutDashboard className="w-4 h-4" strokeWidth={1.75} />
+                      {user.role === 'teacher' ? 'Teacher Workspace' : 'Student Dashboard'}
+                    </Link>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded text-xs font-normal transition-colors hover:text-[var(--eval-ink)]"
+                      style={{ color: 'var(--eval-muted)' }}
+                    >
+                      <LogOut className="w-4 h-4" strokeWidth={1.75} />
+                      Sign out
+                    </button>
+                  </div>
+                </>
               )}
             </div>
           ) : (
