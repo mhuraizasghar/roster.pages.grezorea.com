@@ -46,7 +46,7 @@ export default function Navbar() {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join('') || 'U';
-  const filled = scrolled || open || platformOpen;
+  const filled = scrolled || open || platformOpen || profileOpen;
   useEffect(() => { setPlatformOpen(false); setOpen(false); setProfileOpen(false); }, [location.pathname]);
   const platformGroups = [
     { title: 'Roster', links: [['Overview', '/#workflow'], ['Quiz Library', '/features'], ['Live Classrooms', '/live-rooms'], ['Assignments', '/assignments'], ['Results & Analytics', '/architecture']] },
@@ -56,11 +56,9 @@ export default function Navbar() {
 
   return (
     <header
-      className={`sticky top-0 z-40 transition-all duration-200 ${filled ? 'backdrop-blur-md' : ''}`}
+      className="sticky top-0 z-40 transition-all duration-200 border-b"
       style={{
-        backgroundColor: filled
-          ? 'color-mix(in srgb, var(--eval-bg) 92%, transparent)'
-          : 'transparent',
+        backgroundColor: filled ? 'var(--eval-bg)' : 'transparent',
         borderColor: filled ? 'var(--eval-border)' : 'transparent',
         boxShadow: platformOpen ? '0 4px 16px rgba(20, 16, 14, 0.06)' : 'none',
       }}
