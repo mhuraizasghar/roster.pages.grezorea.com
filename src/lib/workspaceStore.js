@@ -253,7 +253,8 @@ function buildLiveRoomReport(room) {
   };
 }
 
-export async function workspaceRequest(method, path, body = {}) {
+export async function workspaceRequest(method, path, rawBody = {}) {
+  const body = rawBody ?? {};
   const state = read();
 
   if (isSupabaseConfigured && supabase && /^\/api\/rooms(?:\/|$)/.test(path)) {
@@ -613,10 +614,10 @@ export async function workspaceRequest(method, path, body = {}) {
     const isQuiz = libraryMatch[1] === 'quizzes';
     const itemId = libraryMatch[2];
     const table = isQuiz ? 'quizzes' : 'folders';
-    const values = isQuiz
-      ? { ...(body.title !== undefined ? { title: body.title } : {}), ...(body.subject !== undefined ? { subject: body.subject } : {}), ...(body.folderId !== undefined ? { folder_id: body.folderId } : {}), ...(body.description !== undefined ? { description: body.description } : {}), ...(body.settings !== undefined ? { settings: body.settings } : {}), ...(body.draftQuestions !== undefined ? { draft_questions: body.draftQuestions } : {}), ...(body.deletedAt !== undefined ? { deleted_at: body.deletedAt } : {}) }
-      : { ...(body.name !== undefined ? { name: body.name } : {}), ...(body.parentId !== undefined ? { parent_id: body.parentId } : {}), ...(body.deletedAt !== undefined ? { deleted_at: body.deletedAt } : {}) };
     if (method === 'PATCH') {
+      const values = isQuiz
+        ? { ...(body.title !== undefined ? { title: body.title } : {}), ...(body.subject !== undefined ? { subject: body.subject } : {}), ...(body.folderId !== undefined ? { folder_id: body.folderId } : {}), ...(body.description !== undefined ? { description: body.description } : {}), ...(body.settings !== undefined ? { settings: body.settings } : {}), ...(body.draftQuestions !== undefined ? { draft_questions: body.draftQuestions } : {}), ...(body.deletedAt !== undefined ? { deleted_at: body.deletedAt } : {}) }
+        : { ...(body.name !== undefined ? { name: body.name } : {}), ...(body.parentId !== undefined ? { parent_id: body.parentId } : {}), ...(body.deletedAt !== undefined ? { deleted_at: body.deletedAt } : {}) };
       const { data: row, error } = await supabase.from(table).update(values).eq('id', itemId).eq('owner_id', ownerId).select('*').single();
       if (error) throw error;
       return isQuiz ? { quiz: { id: row.id, title: row.title, subject: row.subject, folderId: row.folder_id, description: row.description || '', settings: row.settings || {}, draftQuestions: row.draft_questions || [], deletedAt: row.deleted_at, updatedAt: row.updated_at } } : { folder: { id: row.id, name: row.name, parentId: row.parent_id, isSubject: row.is_subject, deletedAt: row.deleted_at, updatedAt: row.updated_at } };

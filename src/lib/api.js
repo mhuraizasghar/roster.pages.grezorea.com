@@ -35,7 +35,7 @@ export function setStoredToken(token) {
 
 async function request(path, { method = 'GET', body = null, headers = {} } = {}) {
   if (isWorkspacePath(path)) {
-    return workspaceRequest(method, path, body);
+    return workspaceRequest(method, path, body ?? {});
   }
 
   const token = getStoredToken();
