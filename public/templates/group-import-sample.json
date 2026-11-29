@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "groups": [
+    { "path": "BSCS Fall 2026", "description": "Computer Science undergraduate cohort" },
+    { "path": "BSCS Fall 2026 / Section A", "description": "Morning lab section" },
+    { "path": "BSCS Fall 2026 / Section B", "description": "Afternoon lab section" },
+    { "path": "BSCMDA / Honors", "description": "Data Analytics honors group" }
+  ]
+}

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ChevronDown,
   ChevronRight,
+  Download,
   Folder,
   FolderPlus,
   Home,
@@ -8,6 +10,7 @@ import {
   Pencil,
   Search,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -57,7 +60,8 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
   const [description, setDescription] = useState('');
   const [editingId, setEditingId] = useState('');
   const [targetParentId, setTargetParentId] = useState(null);
-  const [dialog, setDialog] = useState(null); // 'create' | 'edit' | null
+  const [dialog, setDialog] = useState(null); // 'create' | 'edit' | 'import' | null
+  const [importText, setImportText] = useState('');
   const [movingGroup, setMovingGroup] = useState(null);
   const [deleteId, setDeleteId] = useState('');
   const [expandedGroups, setExpandedGroups] = useState(() => new Set());
@@ -253,6 +257,146 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
     }
   };
 
+  const downloadFile = (filename, content, mimeType) => {
+    const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const parseCsvRows = (text) => {
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let quoted = false;
+    for (let i = 0; i < text.length; i += 1) {
+      const char = text[i];
+      if (quoted && char === '"' && text[i + 1] === '"') { cell += '"'; i += 1; }
+      else if (char === '"') quoted = !quoted;
+      else if (char === ',' && !quoted) { row.push(cell); cell = ''; }
+      else if ((char === '\n' || char === '\r') && !quoted) {
+        if (char === '\r' && text[i + 1] === '\n') i += 1;
+        row.push(cell);
+        if (row.some((v) => v.trim())) rows.push(row);
+        row = [];
+        cell = '';
+      } else cell += char;
+    }
+    row.push(cell);
+    if (row.some((v) => v.trim())) rows.push(row);
+    if (!rows.length) return [];
+    const headers = rows[0].map((v) => v.trim().toLowerCase());
+    if (headers.some((h) => ['path', 'name', 'group', 'group_name', 'description'].includes(h))) {
+      rows.shift();
+      return rows.map((vals) => Object.fromEntries(headers.map((h, idx) => [h, (vals[idx] || '').trim()])));
+    }
+    return rows.map((vals) => ({ path: (vals[0] || '').trim(), description: (vals[1] || '').trim() }));
+  };
+
+  const exportGroups = (format) => {
+    const byId = new Map(groups.map((g) => [g.id, g]));
+    const buildPath = (group) => {
+      const parts = [group.name];
+      let cursor = group.parentId;
+      const seen = new Set([group.id]);
+      while (cursor && byId.has(cursor) && !seen.has(cursor)) {
+        seen.add(cursor);
+        const parent = byId.get(cursor);
+        parts.unshift(parent.name);
+        cursor = parent.parentId;
+      }
+      return parts.join(' / ');
+    };
+    const list = groups.map((g) => ({ path: buildPath(g), name: g.name, description: g.description || '' }));
+    if (format === 'json') {
+      downloadFile('roster-groups.json', JSON.stringify({ version: 1, groups: list }, null, 2), 'application/json');
+    } else {
+      const quote = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = ['path,description', ...list.map((item) => [item.path, item.description].map(quote).join(','))];
+      downloadFile('roster-groups.csv', lines.join('\r\n'), 'text/csv;charset=utf-8');
+    }
+  };
+
+  const handleGroupFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const content = await file.text();
+      if (file.name.toLowerCase().endsWith('.json')) {
+        const parsed = JSON.parse(content);
+        const list = Array.isArray(parsed) ? parsed : parsed.groups;
+        if (!Array.isArray(list)) throw new Error('JSON must contain a groups array.');
+        const lines = list
+          .map((item) => {
+            if (typeof item === 'string') return item;
+            const p = item.path || [item.parentPath, item.name].filter(Boolean).join(' / ');
+            return item.description ? `${p} | ${item.description}` : p;
+          })
+          .filter(Boolean);
+        setImportText(lines.join('\n'));
+      } else {
+        const rows = parseCsvRows(content);
+        const lines = rows
+          .map((r) => {
+            const p = r.path || r.group_path || r.group || r.group_name || r.name || '';
+            if (!p) return '';
+            return r.description ? `${p} | ${r.description}` : p;
+          })
+          .filter(Boolean);
+        if (!lines.length) throw new Error('No group paths were found in that CSV file.');
+        setImportText(lines.join('\n'));
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not read group file.', 'error');
+    }
+  };
+
+  const handleImportGroups = async (event) => {
+    event.preventDefault();
+    const lines = importText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length || busy) return;
+    setBusy(true);
+    try {
+      const cache = [...groups];
+      let createdCount = 0;
+      for (const line of lines) {
+        const [rawPath, ...descParts] = line.split('|');
+        const rowDesc = descParts.join('|').trim().slice(0, 300);
+        const parts = rawPath.split('/').map((p) => p.trim()).filter(Boolean);
+        let parentId = currentGroupId || null;
+        for (let i = 0; i < parts.length; i += 1) {
+          const part = parts[i];
+          const isLeaf = i === parts.length - 1;
+          let existing = cache.find(
+            (g) => g.name.toLowerCase() === part.toLowerCase() && (g.parentId || null) === parentId,
+          );
+          if (!existing) {
+            const res = await api.post('/api/groups', {
+              name: part,
+              description: isLeaf ? rowDesc : '',
+              parentId,
+            });
+            existing = res.group || res;
+            cache.push(existing);
+            createdCount += 1;
+          }
+          parentId = existing.id;
+        }
+      }
+      setImportText('');
+      setDialog(null);
+      await onRefresh();
+      showToast(`Imported ${createdCount} group${createdCount === 1 ? '' : 's'}.`);
+    } catch (err) {
+      showToast(err.message || 'Could not import groups.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className="space-y-4">
       {/* Compact Library-style Header & Controls */}
@@ -294,20 +438,34 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
             <option value="name">Sort: Name</option>
             <option value="created">Sort: Created Date</option>
           </select>
-          <button
-            type="button"
-            onClick={() => {
-              setName('');
-              setDescription('');
-              setEditingId('');
-              setTargetParentId(currentGroupId);
-              setDialog('create');
-            }}
-            className="eval-btn-primary py-2 px-3 text-xs shrink-0"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            {currentGroupId ? 'New subgroup' : 'Create group'}
-          </button>
+          <ActionMenu
+            label="Group actions"
+            trigger={<><FolderPlus className="h-3.5 w-3.5" />Group actions<ChevronDown className="h-3.5 w-3.5" /></>}
+            triggerClassName="eval-btn-primary py-2 text-xs shrink-0"
+            items={[
+              {
+                label: currentGroupId ? 'New subgroup' : 'Create group',
+                icon: FolderPlus,
+                onSelect: () => {
+                  setName('');
+                  setDescription('');
+                  setEditingId('');
+                  setTargetParentId(currentGroupId);
+                  setDialog('create');
+                },
+              },
+              {
+                label: 'Import groups (CSV / JSON)',
+                icon: Upload,
+                onSelect: () => {
+                  setImportText('');
+                  setDialog('import');
+                },
+              },
+              { label: 'Export groups (JSON)', icon: Download, onSelect: () => exportGroups('json') },
+              { label: 'Export groups (CSV)', icon: Download, onSelect: () => exportGroups('csv') },
+            ]}
+          />
         </div>
       </div>
 
@@ -612,24 +770,48 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
       </div>
 
       {/* Create / Edit Group Dialog */}
-      {dialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4">
+      {(dialog === 'create' || dialog === 'edit') && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setDialog(null);
+              setEditingId('');
+              setTargetParentId(null);
+            }
+          }}
+        >
           <form
             onSubmit={dialog === 'create' ? createGroup : updateGroup}
-            className="eval-card w-full max-w-md bg-[var(--eval-bg)] p-5 space-y-3"
+            className="w-full max-w-md rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3"
+            style={{ borderColor: 'var(--eval-border-strong)' }}
             role="dialog"
             aria-modal="true"
             aria-labelledby="group-dialog-title"
           >
-            <div>
-              <h3 id="group-dialog-title" className="font-semibold">
-                {dialog === 'edit' ? 'Edit group' : targetParentId ? 'Create subgroup' : 'Create group'}
-              </h3>
-              <p className="mt-1 text-xs" style={{ color: 'var(--eval-muted)' }}>
-                Organize students into groups and nested subgroups for assignments.
-              </p>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="group-dialog-title" className="text-sm font-semibold">
+                  {dialog === 'edit' ? 'Edit group' : targetParentId ? 'Create subgroup' : 'Create group'}
+                </h3>
+                <p className="mt-0.5 text-xs" style={{ color: 'var(--eval-muted)' }}>
+                  Organize students into groups and nested subgroups for assignments.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDialog(null);
+                  setEditingId('');
+                  setTargetParentId(null);
+                }}
+                aria-label="Close"
+                className="eval-btn-ghost h-7 w-7 p-0 rounded-md"
+              >
+                ×
+              </button>
             </div>
-            <label className="block text-xs">
+            <label className="block text-xs font-medium">
               Group name
               <input
                 className="eval-input mt-1 w-full text-xs"
@@ -640,7 +822,7 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
                 autoFocus
               />
             </label>
-            <label className="block text-xs">
+            <label className="block text-xs font-medium">
               Description <span style={{ color: 'var(--eval-muted)' }}>(optional)</span>
               <textarea
                 className="eval-input mt-1 w-full text-xs"
@@ -651,7 +833,7 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
                 placeholder="Course, section, or term"
               />
             </label>
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
@@ -659,12 +841,80 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
                   setEditingId('');
                   setTargetParentId(null);
                 }}
-                className="eval-btn-secondary py-2 text-xs"
+                className="eval-btn-secondary h-9 py-1.5 text-xs"
               >
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="eval-btn-primary py-2 text-xs">
+              <button type="submit" disabled={busy} className="eval-btn-primary h-9 py-1.5 text-xs">
                 {dialog === 'edit' ? 'Save changes' : targetParentId ? 'Create subgroup' : 'Create group'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Import Groups Modal */}
+      {dialog === 'import' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDialog(null);
+          }}
+        >
+          <form
+            onSubmit={handleImportGroups}
+            className="w-full max-w-lg rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3"
+            style={{ borderColor: 'var(--eval-border-strong)' }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="group-import-title"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="group-import-title" className="text-sm font-semibold">
+                  Import groups &amp; subgroups
+                </h3>
+                <p className="mt-0.5 text-xs" style={{ color: 'var(--eval-muted)' }}>
+                  Enter one group path per line (use <code className="font-mono">/</code> for subgroups) or load a CSV / JSON file.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDialog(null)}
+                aria-label="Close"
+                className="eval-btn-ghost h-7 w-7 p-0 rounded-md"
+              >
+                ×
+              </button>
+            </div>
+            <div>
+              <label htmlFor="groupImportText" className="block text-xs font-medium mb-1">
+                Group Path(s)
+              </label>
+              <textarea
+                id="groupImportText"
+                className="eval-input min-h-28 text-xs"
+                placeholder={'BSCS Fall 2026 / Section A | Morning lab section\nBSCS Fall 2026 / Section B | Afternoon lab section'}
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+                required
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <label className="eval-btn-secondary cursor-pointer h-8 py-1.5 text-xs">
+                <Upload className="h-3.5 w-3.5" />
+                Load CSV / JSON file
+                <input type="file" accept=".csv,.json,text/csv,application/json" className="sr-only" onChange={handleGroupFile} />
+              </label>
+              <a className="underline" href="/templates/group-import-sample.json" download>JSON sample</a>
+              <a className="underline" href="/templates/group-import-sample.csv" download>CSV sample</a>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setDialog(null)} className="eval-btn-secondary h-9 py-1.5 text-xs">
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className="eval-btn-primary h-9 py-1.5 text-xs">
+                Import groups
               </button>
             </div>
           </form>
@@ -673,9 +923,22 @@ export default function GroupManagementPanel({ groups = [], entries = [], onRefr
 
       {/* Move Group Modal */}
       {movingGroup && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="eval-card p-6 max-w-sm w-full space-y-4">
-            <h3 className="text-base font-semibold">Move &ldquo;{movingGroup.name}&rdquo;</h3>
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMovingGroup(null);
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-4"
+            style={{ borderColor: 'var(--eval-border-strong)' }}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-sm font-semibold">Move &ldquo;{movingGroup.name}&rdquo;</h3>
+              <button type="button" onClick={() => setMovingGroup(null)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md">×</button>
+            </div>
             <div className="space-y-1.5 max-h-60 overflow-y-auto">
               <button
                 type="button"
