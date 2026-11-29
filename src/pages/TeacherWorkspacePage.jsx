@@ -158,21 +158,26 @@ export default function TeacherWorkspacePage() {
       localStorage.setItem(TEACHER_PROFILE_KEY, JSON.stringify(clean));
       setTeacherProfile(clean);
       if (isSupabaseConfigured && supabase) {
-        const { data: authData } = await supabase.auth.getUser().catch(() => ({ data: null }));
-        if (authData?.user) {
-          await supabase.auth.updateUser({
-            data: {
-              full_name: clean.displayName,
-              institution_name: clean.institutionName,
-              designation: clean.designation,
-              subjects: clean.subjects,
-              bio: clean.bio,
-            },
-          }).catch(() => null);
-          await supabase.from('users_profile')
-            .update({ display_name: clean.displayName, institution_name: clean.institutionName })
-            .eq('auth_uid', authData.user.id)
-            .catch(() => null);
+        try {
+          const { data: authData } = await supabase.auth.getUser();
+          if (authData?.user) {
+            await supabase.auth.updateUser({
+              data: {
+                full_name: clean.displayName,
+                institution_name: clean.institutionName,
+                designation: clean.designation,
+                subjects: clean.subjects,
+                bio: clean.bio,
+              },
+            });
+            const { error: profileErr } = await supabase
+              .from('users_profile')
+              .update({ display_name: clean.displayName, institution_name: clean.institutionName })
+              .eq('auth_uid', authData.user.id);
+            if (profileErr) throw profileErr;
+          }
+        } catch (syncErr) {
+          console.warn('Profile sync warning:', syncErr?.message || syncErr);
         }
       }
       showToast('Teacher profile saved.');

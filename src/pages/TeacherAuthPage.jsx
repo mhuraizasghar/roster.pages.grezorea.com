@@ -120,15 +120,19 @@ export default function TeacherAuthPage({ initialMode = 'login' }) {
       };
       const rosterSession = await api.post('/api/auth/google/token', { accessToken: data.session.access_token, portalRole: 'teacher', authProvider: 'email', institutionName: user.institutionName });
       loginWithToken(rosterSession.token, { ...user, ...rosterSession.user });
-      await supabase.from('users_profile').upsert({
-        auth_uid: data.user.id,
-        email: user.email,
-        role: 'teacher',
-        display_name: user.displayName,
-        institution_name: user.institutionName,
-        auth_provider: 'email',
-        email_verified: user.emailVerified,
-      }, { onConflict: 'auth_uid' }).catch(() => null);
+      try {
+        await supabase.from('users_profile').upsert({
+          auth_uid: data.user.id,
+          email: user.email,
+          role: 'teacher',
+          display_name: user.displayName,
+          institution_name: user.institutionName,
+          auth_provider: 'email',
+          email_verified: user.emailVerified,
+        }, { onConflict: 'auth_uid' });
+      } catch {
+        // Non-blocking profile sync
+      }
       showToast(`Signed in as ${user.displayName}`);
       navigate('/teacher');
     } catch (err) {
@@ -176,15 +180,19 @@ export default function TeacherAuthPage({ initialMode = 'login' }) {
         };
         const rosterSession = await api.post('/api/auth/google/token', { accessToken: data.session.access_token, portalRole: 'teacher', authProvider: 'email', institutionName: user.institutionName });
         loginWithToken(rosterSession.token, { ...user, ...rosterSession.user });
-        await supabase.from('users_profile').upsert({
-          auth_uid: data.user.id,
-          email: user.email,
-          role: 'teacher',
-          display_name: user.displayName,
-          institution_name: user.institutionName,
-          auth_provider: 'email',
-          email_verified: user.emailVerified,
-        }, { onConflict: 'auth_uid' }).catch(() => null);
+        try {
+          await supabase.from('users_profile').upsert({
+            auth_uid: data.user.id,
+            email: user.email,
+            role: 'teacher',
+            display_name: user.displayName,
+            institution_name: user.institutionName,
+            auth_provider: 'email',
+            email_verified: user.emailVerified,
+          }, { onConflict: 'auth_uid' });
+        } catch {
+          // Non-blocking profile sync
+        }
         showToast(`Signed in as ${user.displayName}`);
         navigate('/teacher');
       } else {
