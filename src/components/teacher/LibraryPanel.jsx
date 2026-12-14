@@ -28,12 +28,17 @@ import ProgressOverlay from '../ProgressOverlay';
 
 const LIBRARY_ORDER_KEY = 'roster.library.order.v1';
 
-function DragGrip12() {
+function DragGrip12({ draggable = false, onDragStart, onDragEnd }) {
   return (
     <span
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       className="inline-grid grid-cols-3 gap-[2.5px] p-1 rounded cursor-grab active:cursor-grabbing opacity-55 group-hover:opacity-100 transition-opacity shrink-0"
       style={{ color: 'var(--eval-muted)' }}
-      aria-hidden="true"
+      role={draggable ? 'button' : undefined}
+      aria-label={draggable ? 'Drag item' : undefined}
+      aria-hidden={draggable ? undefined : 'true'}
       title="Drag to reorder or drop into a folder"
     >
       {Array.from({ length: 12 }).map((_, i) => (
@@ -644,11 +649,13 @@ export default function LibraryPanel({
             <ChevronRight className={`h-4 w-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
           </button>
           <Folder className="h-4 w-4 shrink-0" />
-          <button
-            type="button"
+          <DragGrip12
             draggable
             onDragStart={(e) => { e.stopPropagation(); handleDragStart(e, { kind: 'folder', id: folder.id, title: folder.name }); }}
             onDragEnd={handleDragEnd}
+          />
+          <button
+            type="button"
             onClick={() => { setSearch(''); setCurrentFolderId(folder.id); }}
             className="min-w-0 flex-1 truncate py-1 text-left text-sm hover:underline"
           >{folder.name}</button>
@@ -656,7 +663,17 @@ export default function LibraryPanel({
         </div>
         {expanded && <>
           {children.map((child) => renderFolderTree(child, depth + 1))}
-          {files.map((quiz) => <button key={`tree-q-${quiz.id}`} type="button" onClick={() => onEditQuiz(quiz)} className="flex min-h-9 w-full items-center gap-2 py-1 text-left text-sm" style={{ paddingLeft: `${(depth + 1) * 16 + 32}px` }}><FileText className="h-4 w-4" />{quiz.title}</button>)}
+          {files.map((quiz) => (
+            <div key={`tree-q-${quiz.id}`} className="group flex min-h-9 w-full items-center gap-2 py-1" style={{ paddingLeft: `${(depth + 1) * 16 + 32}px` }}>
+              <DragGrip12
+                draggable
+                onDragStart={(e) => { e.stopPropagation(); handleDragStart(e, { kind: 'quiz', id: quiz.id, title: quiz.title }); }}
+                onDragEnd={handleDragEnd}
+              />
+              <FileText className="h-4 w-4 shrink-0" />
+              <button type="button" onClick={() => onEditQuiz(quiz)} className="min-w-0 flex-1 truncate py-1 text-left text-sm">{quiz.title}</button>
+            </div>
+          ))}
         </>}
       </React.Fragment>
     );
@@ -1128,7 +1145,7 @@ export default function LibraryPanel({
                       <button type="button" onClick={() => setMovingItem({ kind: 'folder', id: folder.id, title: folder.name })} className="eval-btn-ghost p-1.5" title="Move folder"><Move className="h-3.5 w-3.5" /></button>
                       <button type="button" onClick={() => handleSoftDeleteFolder(folder)} className="eval-btn-ghost p-1.5" title="Move folder to Trash" style={{ color: 'var(--status-fail)' }}><Trash2 className="h-3.5 w-3.5" /></button>
                     </div></div>
-                    {expandedFolders.has(folder.id) && <div className="ml-8 border-l border-[var(--eval-border)]">{folders.filter(f=>f.parentId===folder.id).map(child=>renderFolderTree(child,0))}{quizzes.filter(q=>q.folderId===folder.id).map(q=><button key={q.id} type="button" onClick={()=>onEditQuiz(q)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs"><FileText className="h-3.5 w-3.5"/>{q.title}</button>)}</div>}
+                    {expandedFolders.has(folder.id) && <div className="ml-8 border-l border-[var(--eval-border)]">{folders.filter(f=>f.parentId===folder.id).map(child=>renderFolderTree(child,0))}{quizzes.filter(q=>q.folderId===folder.id).map(q=><div key={q.id} className="group flex w-full items-center gap-2 px-3 py-1.5 text-xs"><DragGrip12 draggable onDragStart={(e)=>{e.stopPropagation();handleDragStart(e,{kind:'quiz',id:q.id,title:q.title});}} onDragEnd={handleDragEnd}/><FileText className="h-3.5 w-3.5 shrink-0"/><button type="button" onClick={()=>onEditQuiz(q)} className="min-w-0 flex-1 truncate text-left">{q.title}</button></div>)}</div>}
                   </React.Fragment>
                 })}
                 {visibleQuizzes.map((quiz) => {
