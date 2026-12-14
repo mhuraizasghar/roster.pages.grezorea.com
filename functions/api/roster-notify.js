@@ -46,7 +46,7 @@ export async function onRequest(context) {
       return Response.json({ error: 'Only the assignment instructor can send notifications.' }, { status: 403, headers });
     }
 
-    const assignmentResponse = await supabaseFetch(`assignments?id=eq.${assignmentId}&teacher_id=eq.${profile.id}&select=id,title,target_type,target_emails,target_group_ids,due_at&limit=1`);
+    const assignmentResponse = await supabaseFetch(`assignments?id=eq.${assignmentId}&teacher_id=eq.${profile.id}&select=id,title,target_type,target_emails,target_group_ids,subject_folder_id,due_at&limit=1`);
     if (!assignmentResponse.ok) return Response.json({ error: 'Assignment access could not be verified.' }, { status: 403, headers });
     const [assignment] = await assignmentResponse.json();
     if (!assignment) return Response.json({ error: 'Assignment not found.' }, { status: 404, headers });
@@ -57,11 +57,20 @@ export async function onRequest(context) {
 
     const targets = new Set((assignment.target_emails || []).map((e) => normalizeEmail(e)));
     const groupIds = new Set((assignment.target_group_ids || []).map(String));
-    const matchingRecipients = roster.filter((entry) => {
+    let matchingRecipients = roster.filter((entry) => {
       if (assignment.target_type === 'all_roster') return true;
       if (assignment.target_type === 'groups') return groupIds.has(String(entry.group_id));
       return targets.has(normalizeEmail(entry.student_email));
     });
+    if (assignment.subject_folder_id) {
+      const enrollmentResponse = await supabaseFetch(`subject_enrollments?teacher_id=eq.${encodeURIComponent(profile.id)}&folder_id=eq.${encodeURIComponent(assignment.subject_folder_id)}&select=student_email`);
+      if (!enrollmentResponse.ok) return Response.json({ error: 'Subject enrollment could not be verified.' }, { status: 403, headers });
+      const enrollments = await enrollmentResponse.json();
+      const rosterByEmail = new Map(roster.map((entry) => [normalizeEmail(entry.student_email), entry]));
+      matchingRecipients = (enrollments || [])
+        .map((entry) => rosterByEmail.get(normalizeEmail(entry.student_email)) || { student_email: entry.student_email, display_name: 'Student', group_id: null })
+        .filter((entry) => targets.has(normalizeEmail(entry.student_email)));
+    }
     const recipients = matchingRecipients.slice(0, 500);
     if (!recipients.length) return Response.json({ sent: 0, failed: 0 }, { headers });
 

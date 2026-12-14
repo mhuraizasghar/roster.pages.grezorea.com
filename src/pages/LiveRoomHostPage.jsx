@@ -158,7 +158,6 @@ export default function LiveRoomHostPage() {
   const activeIds = new Set(activeStudents.map((participant) => participant.studentId));
   const visibleLeaderboard = (room.leaderboard || [])
     .filter((entry) => activeIds.has(entry.studentId))
-    .slice(0, 10)
     .map((entry, index) => ({ ...entry, rank: index + 1 }));
 
   return (

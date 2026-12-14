@@ -417,12 +417,18 @@ export async function workspaceRequest(method, path, rawBody = {}) {
   if (isSupabaseConfigured && supabase && method === 'GET' && path === '/api/reports/overview') {
     const teacherId = await getTeacherProfileId();
     if (!teacherId) throw new Error('Sign in to view your reports.');
-    const [{ data: rows, error }, { data: assignmentRows, error: assignErr }] = await Promise.all([
+    const [{ data: rows, error }, { data: assignmentRows, error: assignErr }, { data: taskRows, error: taskErr }, { data: rosterRows, error: rosterErr }, { data: subjectEnrollments, error: enrollmentErr }] = await Promise.all([
       supabase.from('roster_live_reports').select('id,room_code,payload,finished_at').eq('teacher_id', teacherId).order('finished_at', { ascending: false }),
-      supabase.from('assignments').select('id,title,created_at,quiz_versions(subject)').eq('teacher_id', teacherId).order('created_at', { ascending: false }),
+      supabase.from('assignments').select('id,title,created_at,target_type,target_emails,target_group_ids,subject_folder_id,quiz_versions(subject)').eq('teacher_id', teacherId).order('created_at', { ascending: false }),
+      supabase.from('classroom_tasks').select('id,title,folder_id,target_type,target_emails,target_group_ids,max_points,created_at,folders(name)').eq('teacher_id', teacherId).order('created_at', { ascending: false }),
+      supabase.from('roster_entries').select('student_email,display_name,group_id').eq('teacher_id', teacherId),
+      supabase.from('subject_enrollments').select('folder_id,student_email').eq('teacher_id', teacherId),
     ]);
     if (error) throw error;
     if (assignErr) throw assignErr;
+    if (taskErr) throw taskErr;
+    if (rosterErr) throw rosterErr;
+    if (enrollmentErr) throw enrollmentErr;
 
     const assignmentIds = (assignmentRows || []).map((a) => a.id);
     let attemptsByAssignment = new Map();
@@ -445,6 +451,9 @@ export async function workspaceRequest(method, path, rawBody = {}) {
         id: a.id,
         title: a.title || 'Assignment',
         subject: a.quiz_versions?.subject || 'General',
+        targetType: a.target_type,
+        targetEmails: a.target_emails || [],
+        targetGroupIds: a.target_group_ids || [],
         submissions: subs.length,
         averagePercent: subs.length ? Math.round(subs.reduce((sum, s) => sum + Number(s.percent || 0), 0) / subs.length * 10) / 10 : 0,
       };
@@ -453,9 +462,29 @@ export async function workspaceRequest(method, path, rawBody = {}) {
     const roomReports = (rows || []).map((row) => {
       const report = row.payload || {};
       const studentRows = report.studentRows || [];
-      return { id: row.room_code, code: row.room_code, title: report.title || 'Live Classroom', mode: report.mode || 'teacher_paced', submissions: studentRows.length, averagePercent: studentRows.length ? Math.round(studentRows.reduce((sum, student) => sum + Number(student.percent || 0), 0) / studentRows.length * 10) / 10 : 0, finishedAt: row.finished_at };
+      return { id: row.room_code, code: row.room_code, title: report.title || 'Live Classroom', mode: report.mode || 'teacher_paced', studentEmails: studentRows.map((student) => String(student.studentEmail || '').toLowerCase()).filter(Boolean), submissions: studentRows.length, averagePercent: studentRows.length ? Math.round(studentRows.reduce((sum, student) => sum + Number(student.percent || 0), 0) / studentRows.length * 10) / 10 : 0, finishedAt: row.finished_at };
     });
-    return { assignmentReports, roomReports };
+    const taskIds = (taskRows || []).map((task) => task.id);
+    const { data: taskSubmissions, error: taskSubError } = taskIds.length
+      ? await supabase.from('task_submissions').select('id,task_id,student_email,status,grade,submitted_at').in('task_id', taskIds)
+      : { data: [], error: null };
+    if (taskSubError) throw taskSubError;
+    const taskReports = (taskRows || []).map((task) => {
+      const subs = (taskSubmissions || []).filter((submission) => submission.task_id === task.id);
+      const graded = subs.filter((submission) => submission.grade !== null && submission.grade !== undefined);
+      return {
+        id: task.id,
+        title: task.title,
+        subject: task.folders?.name || 'General',
+        taskKind: task.task_kind || 'assignment',
+        submissions: subs.length,
+        averagePercent: graded.length ? Math.round(graded.reduce((sum, submission) => sum + Number(submission.grade || 0) / Math.max(1, Number(task.max_points || 100)) * 100, 0) / graded.length * 10) / 10 : 0,
+        targetType: task.target_type,
+        targetGroupIds: task.target_group_ids || [],
+        targetEmails: task.target_emails || (task.target_type === 'subject' ? (subjectEnrollments || []).filter((entry) => entry.folder_id === task.folder_id).map((entry) => entry.student_email) : task.target_type === 'all_roster' ? (rosterRows || []).map((entry) => entry.student_email) : task.target_type === 'groups' ? (rosterRows || []).filter((entry) => (task.target_group_ids || []).includes(entry.group_id)).map((entry) => entry.student_email) : []),
+      };
+    });
+    return { assignmentReports, roomReports, taskReports };
   }
 
   if (isSupabaseConfigured && supabase && method === 'GET' && path.startsWith('/api/reports/detail')) {
@@ -467,6 +496,33 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       if (error) throw error;
       if (!row) throw new Error('The saved report for this live room could not be found. End the session again to save its report.');
       return { report: row.payload };
+    }
+    if (params.get('type') === 'task') {
+      const taskId = String(params.get('id') || '');
+      const { data: task, error: taskError } = await supabase.from('classroom_tasks').select('*,folders(name)').eq('id', taskId).eq('teacher_id', teacherId).maybeSingle();
+      if (taskError) throw taskError;
+      if (!task) throw new Error('Coursework report not found.');
+      const { data: submissions, error: submissionError } = await supabase.from('task_submissions').select('*').eq('task_id', task.id).order('submitted_at', { ascending: false });
+      if (submissionError) throw submissionError;
+      const studentRows = (submissions || []).map((submission) => ({
+        attemptId: submission.id,
+        displayName: submission.student_name || submission.student_email,
+        studentEmail: submission.student_email,
+        status: submission.status,
+        score: Number(submission.grade || 0),
+        maxScore: Number(task.max_points || 100),
+        percent: task.max_points ? Math.round(Number(submission.grade || 0) / Number(task.max_points) * 1000) / 10 : 0,
+        submittedAt: submission.submitted_at,
+        answers: [],
+        submissionText: submission.submission_text || '',
+        submissionUrl: submission.submission_url || '',
+        submissionStoragePath: submission.submission_storage_path || '',
+        submissionCompressed: Boolean(submission.submission_compressed),
+        submissionContentType: submission.submission_content_type || '',
+        fileName: submission.file_name || '',
+        feedback: submission.feedback || '',
+      }));
+      return { report: { id: task.id, title: task.title, subject: task.folders?.name || 'General', taskKind: task.task_kind || 'assignment', questions: [], questionStats: [], studentRows } };
     }
     if (params.get('type') === 'assignment') {
       const assignmentId = String(params.get('id') || '');
@@ -816,18 +872,30 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       : { data: [], error: null };
     if (versionError) throw versionError;
     const assignmentIds = (rows || []).map((row) => row.id);
-    const [rosterResult, attemptsResult] = await Promise.all([
+    const [rosterResult, attemptsResult, subjectEnrollmentResult] = await Promise.all([
       supabase.from('roster_entries').select('student_email,display_name,group_id').eq('teacher_id', profile.id).limit(2000),
       assignmentIds.length ? supabase.from('attempts').select('id,assignment_id,student_email,status,score,max_score,percent,submitted_at,started_at').in('assignment_id', assignmentIds).order('started_at', { ascending: false }).limit(5000) : Promise.resolve({ data: [], error: null }),
+      supabase.from('subject_enrollments').select('folder_id,student_email').eq('teacher_id', profile.id),
     ]);
     if (rosterResult.error) throw rosterResult.error;
     if (attemptsResult.error) throw attemptsResult.error;
+    if (subjectEnrollmentResult.error) throw subjectEnrollmentResult.error;
     const assignments = (rows || []).map((row) => {
       const version = (versions || []).find((v) => v.id === row.quiz_version_id);
       const assignment = mapAssignment(row, version);
       const audience = (rosterResult.data || []).filter((student) => row.target_type === 'all_roster'
         || (row.target_type === 'students' && (row.target_emails || []).some((email) => String(email).toLowerCase() === String(student.student_email).toLowerCase()))
         || (row.target_type === 'groups' && (row.target_group_ids || []).includes(student.group_id)));
+      if (row.subject_folder_id) {
+        const audienceEmails = new Set(audience.map((student) => String(student.student_email || '').toLowerCase()));
+        (subjectEnrollmentResult.data || []).filter((enrollment) => enrollment.folder_id === row.subject_folder_id).forEach((enrollment) => {
+          const email = String(enrollment.student_email || '').toLowerCase();
+          if (email && (row.target_emails || []).some((target) => String(target).toLowerCase() === email)) audienceEmails.add(email);
+        });
+        for (const email of audienceEmails) {
+          if (!audience.some((student) => String(student.student_email || '').toLowerCase() === email)) audience.push({ student_email: email, display_name: email });
+        }
+      }
       assignment.studentStatuses = audience.map((student) => {
         const ownAttempts = (attemptsResult.data || []).filter((attempt) => attempt.assignment_id === row.id && String(attempt.student_email).toLowerCase() === String(student.student_email).toLowerCase());
         const submitted = ownAttempts.filter((attempt) => attempt.status !== 'in_progress');
@@ -877,13 +945,14 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       const profile = await getCurrentProfile();
       if (profile.role !== 'student') throw new Error('Sign in to the student account to view this dashboard.');
       const email = String(profile.email || '').toLowerCase();
-      const [rosterResult, assignmentResult, attemptResult, participantResult] = await Promise.all([
+      const [rosterResult, assignmentResult, attemptResult, participantResult, subjectEnrollmentResult] = await Promise.all([
         supabase.from('roster_entries').select('id,teacher_id,group_id,status').ilike('student_email', email),
         supabase.from('assignments').select('*').order('created_at', { ascending: false }).limit(200),
         supabase.from('attempts').select('id,assignment_id,status,started_at,submitted_at,score,max_score,percent').eq('student_id', profile.id).order('started_at', { ascending: false }).limit(200),
         supabase.from('roster_live_participants').select('id,room_code,total_score,joined_at').eq('student_id', profile.id).order('joined_at', { ascending: false }).limit(100),
+        supabase.from('subject_enrollments').select('teacher_id,folder_id').ilike('student_email', email),
       ]);
-      for (const result of [rosterResult, assignmentResult, attemptResult, participantResult]) if (result.error) throw result.error;
+      for (const result of [rosterResult, assignmentResult, attemptResult, participantResult, subjectEnrollmentResult]) if (result.error) throw result.error;
       const rosterRows = rosterResult.data || [];
       const activeRows = rosterRows.filter((row) => row.status === 'active');
       const pendingRows = rosterRows.filter((row) => row.status !== 'active');
@@ -907,8 +976,12 @@ export async function workspaceRequest(method, path, rawBody = {}) {
         });
       }
       const rosterTeacherIds = new Set(activeRows.map((row) => row.teacher_id));
+      const subjectEnrollments = subjectEnrollmentResult.data || [];
+      const enrolledSubjectIds = new Set(subjectEnrollments.map((row) => row.folder_id));
       const groupIds = new Set(activeRows.map((row) => row.group_id).filter(Boolean));
       const assignedRows = (assignmentResult.data || []).filter((row) => {
+        if (row.subject_folder_id && enrolledSubjectIds.has(row.subject_folder_id)
+          && (row.target_emails || []).some((item) => String(item).toLowerCase() === email)) return true;
         if (!rosterTeacherIds.has(row.teacher_id)) return false;
         if (row.target_type === 'students') return (row.target_emails || []).some((item) => String(item).toLowerCase() === email);
         if (row.target_type === 'groups') return (row.target_group_ids || []).some((id) => groupIds.has(id));
@@ -1348,13 +1421,34 @@ export async function workspaceRequest(method, path, rawBody = {}) {
     if (!quiz) throw new Error('Quiz not found in your library. Refresh and try again.');
     const questions = Array.isArray(quiz.draft_questions) ? quiz.draft_questions : [];
     if (!questions.length) throw new Error('Add at least one question before assigning this quiz.');
-    const emails = [...new Set((body.targetEmails || []).map((email) => String(email).trim().toLowerCase()).filter(Boolean))];
+    let emails = [...new Set((body.targetEmails || []).map((email) => String(email).trim().toLowerCase()).filter(Boolean))];
     const groupIds = [...new Set((body.targetGroupIds || []).map(String))];
     if (body.targetType === 'students' && !emails.length) throw new Error('Select at least one student.');
     if (body.targetType === 'groups' && !groupIds.length) throw new Error('Select at least one group.');
     if (!['students', 'groups', 'all_roster'].includes(body.targetType)) throw new Error('Choose a valid assignment audience.');
     if (body.targetType !== 'students' && emails.length) throw new Error('Assignment recipients are invalid.');
     if (body.targetType !== 'groups' && groupIds.length) throw new Error('Assignment groups are invalid.');
+    let subjectFolderId = null;
+    if (body.subjectFolderId) {
+      const { data: subjectFolder, error: folderError } = await supabase
+        .from('folders')
+        .select('id,is_subject')
+        .eq('id', body.subjectFolderId)
+        .eq('owner_id', profile.id)
+        .is('deleted_at', null)
+        .maybeSingle();
+      if (folderError) throw folderError;
+      if (!subjectFolder || !subjectFolder.is_subject) throw new Error('Choose one of your subject folders.');
+      const { data: enrolledRows, error: enrolledError } = await supabase
+        .from('subject_enrollments')
+        .select('student_email')
+        .eq('teacher_id', profile.id)
+        .eq('folder_id', subjectFolder.id);
+      if (enrolledError) throw enrolledError;
+      emails = [...new Set((enrolledRows || []).map((row) => String(row.student_email || '').trim().toLowerCase()).filter(Boolean))];
+      if (!emails.length) throw new Error('Enroll students in this subject before assigning its quiz.');
+      subjectFolderId = subjectFolder.id;
+    }
     const { data: versions, error: versionListError } = await supabase.from('quiz_versions').select('version_number').eq('quiz_id', quiz.id).order('version_number', { ascending: false }).limit(1);
     if (versionListError) throw versionListError;
     const { data: version, error: versionError } = await supabase.from('quiz_versions').insert({ quiz_id: quiz.id, owner_id: profile.id, version_number: Number(versions?.[0]?.version_number || 0) + 1, title: quiz.title, subject: quiz.subject || 'General', description: quiz.description || '', settings: quiz.settings || {}, question_count: questions.length }).select('*').single();
@@ -1376,6 +1470,7 @@ export async function workspaceRequest(method, path, rawBody = {}) {
     const { data: assignment, error: assignmentError } = await supabase.from('assignments').insert({
       teacher_id: profile.id, quiz_version_id: version.id, title: String(body.title || quiz.title).trim().slice(0, 160), target_type: body.targetType,
       target_emails: emails, target_group_ids: groupIds, due_at: body.dueAt || null,
+      subject_folder_id: subjectFolderId,
       settings: body.settings || {},
     }).select('*').single();
     if (assignmentError) {

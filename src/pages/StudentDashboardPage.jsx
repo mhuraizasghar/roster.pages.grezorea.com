@@ -18,7 +18,7 @@ import {
   Send,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { fetchStudentClassroomData, submitStudentTask } from '../lib/classroomService';
+import { downloadSubjectMaterial, fetchStudentClassroomData, submitStudentTask } from '../lib/classroomService';
 import { compressFileLossless, formatBytes } from '../lib/fileCompression';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -143,13 +143,26 @@ export default function StudentDashboardPage() {
     const existing = classroom.submissions.find((s) => s.task_id === task.id);
     const textVal = draft.text !== undefined ? draft.text : (existing?.submission_text || '');
     const urlVal = draft.url !== undefined ? draft.url : (existing?.submission_url || '');
-    if (!textVal.trim() && !urlVal.trim()) {
-      showToast('Enter a response or submission link before submitting.', 'warning');
+    const type = task.submission_type || 'any';
+    if ((type === 'text' && !textVal.trim()) || (type === 'link' && !urlVal.trim()) || (type === 'file' && !draft.fileDataUrl && !existing?.submission_storage_path)) {
+      showToast(type === 'file' ? 'Attach a file before submitting.' : type === 'link' ? 'Add a submission link before submitting.' : 'Write your response before submitting.', 'warning');
+      return;
+    }
+    if (type === 'any' && !textVal.trim() && !urlVal.trim() && !draft.fileDataUrl && !existing?.submission_storage_path) {
+      showToast('Add a response, link, or file before submitting.', 'warning');
       return;
     }
     setSubmittingTaskId(task.id);
     try {
-      await submitStudentTask({ taskId: task.id, submissionText: textVal, submissionUrl: urlVal, fileName: draft.fileName || existing?.file_name || '' });
+      await submitStudentTask({
+        taskId: task.id,
+        submissionText: textVal,
+        submissionUrl: urlVal,
+        fileName: draft.fileName || existing?.file_name || '',
+        fileDataUrl: draft.fileDataUrl || '',
+        fileCompressed: Boolean(draft.fileCompressed),
+        contentType: draft.contentType || '',
+      });
       showToast(`Submitted "${task.title}".`);
       await loadDashboard();
     } catch (err) {
@@ -164,13 +177,16 @@ export default function StudentDashboardPage() {
     e.target.value = '';
     if (!file) return;
     try {
+      if (file.size > 50 * 1024 * 1024) throw new Error('Submissions must be 50 MB or smaller.');
       const res = await compressFileLossless(file);
       setTaskDrafts((p) => ({
         ...p,
         [taskId]: {
           ...p[taskId],
-          url: res.dataUrl,
+          fileDataUrl: res.dataUrl,
           fileName: res.fileName,
+          fileCompressed: res.compressed,
+          contentType: file.type || 'application/octet-stream',
           note: res.compressed
             ? `${res.fileName} (${formatBytes(res.originalSize)} → ${formatBytes(res.compressedSize)}, ${res.savedPercent}% saved)`
             : `${res.fileName} (${formatBytes(res.originalSize)})`,
@@ -459,15 +475,14 @@ export default function StudentDashboardPage() {
                                         )}
                                       </div>
                                       {m.resource_url && (
-                                        <a
-                                          href={m.resource_url}
-                                          target="_blank"
-                                          rel="noreferrer"
+                                        <button
+                                          type="button"
+                                          onClick={async () => { try { await downloadSubjectMaterial(m); } catch (err) { showToast(err.message || 'Could not open course file.', 'error'); } }}
                                           className="inline-flex items-center gap-1 text-[11px] underline shrink-0"
                                           style={{ color: 'var(--eval-accent)' }}
                                         >
                                           Open <ExternalLink className="h-3 w-3" />
-                                        </a>
+                                        </button>
                                       )}
                                     </div>
                                   ))}
@@ -497,7 +512,10 @@ export default function StudentDashboardPage() {
                                         style={{ borderColor: 'var(--eval-border)' }}
                                       >
                                         <div className="flex items-center justify-between gap-2">
-                                          <span className="font-semibold">{task.title}</span>
+                                          <span className="flex items-center gap-2 font-semibold">
+                                            {task.title}
+                                            <span className="eval-badge eval-badge-neutral text-[10px]">{task.task_kind === 'lab_task' ? 'Lab task' : 'Assignment'}</span>
+                                          </span>
                                           <span className="eval-badge eval-badge-neutral text-[10px] capitalize">
                                             {sub ? (sub.status === 'graded' ? `Graded: ${sub.grade}/${task.max_points}` : 'Submitted') : `Due ${task.due_at ? new Date(task.due_at).toLocaleDateString() : 'Open'}`}
                                           </span>
@@ -515,25 +533,31 @@ export default function StudentDashboardPage() {
                                             <strong>Instructor Feedback:</strong> {sub.feedback}
                                           </div>
                                         )}
-                                        <textarea
-                                          rows={2}
-                                          placeholder="Write your answer / submission notes…"
-                                          value={draft.text !== undefined ? draft.text : (sub?.submission_text || '')}
-                                          onChange={(e) => setTaskDrafts((p) => ({ ...p, [task.id]: { ...p[task.id], text: e.target.value } }))}
-                                          className="eval-input w-full text-xs"
-                                        />
-                                        <div className="flex flex-col sm:flex-row gap-2">
-                                          <input
-                                            type="text"
-                                            placeholder="File / Drive / GitHub link (or attach compressed file)"
-                                            value={draft.url !== undefined ? draft.url : (sub?.submission_url || '')}
-                                            onChange={(e) => setTaskDrafts((p) => ({ ...p, [task.id]: { ...p[task.id], url: e.target.value } }))}
-                                            className="eval-input h-8 flex-1 text-xs"
+                                        {(!task.submission_type || task.submission_type === 'any' || task.submission_type === 'text') && (
+                                          <textarea
+                                            rows={2}
+                                            placeholder="Write your answer / submission notes…"
+                                            value={draft.text !== undefined ? draft.text : (sub?.submission_text || '')}
+                                            onChange={(e) => setTaskDrafts((p) => ({ ...p, [task.id]: { ...p[task.id], text: e.target.value } }))}
+                                            className="eval-input w-full text-xs"
                                           />
-                                          <label className="eval-btn-secondary h-8 px-2.5 text-xs cursor-pointer shrink-0">
-                                            <Paperclip className="h-3 w-3" /> File
-                                            <input type="file" className="sr-only" onChange={(e) => handleTaskFilePick(e, task.id)} />
-                                          </label>
+                                        )}
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                          {(!task.submission_type || task.submission_type === 'any' || task.submission_type === 'link') && (
+                                            <input
+                                              type="url"
+                                              placeholder="Paste a submission link"
+                                              value={draft.url !== undefined ? draft.url : (sub?.submission_url || '')}
+                                              onChange={(e) => setTaskDrafts((p) => ({ ...p, [task.id]: { ...p[task.id], url: e.target.value } }))}
+                                              className="eval-input h-9 min-w-0 flex-1 text-xs"
+                                            />
+                                          )}
+                                          {(!task.submission_type || task.submission_type === 'any' || task.submission_type === 'file') && (
+                                            <label className="eval-btn-secondary h-9 px-2.5 text-xs cursor-pointer shrink-0">
+                                              <Paperclip className="h-3 w-3" /> {draft.fileName || sub?.file_name || 'Attach file'}
+                                              <input type="file" className="sr-only" onChange={(e) => handleTaskFilePick(e, task.id)} />
+                                            </label>
+                                          )}
                                           <button type="submit" disabled={submittingTaskId === task.id} className="eval-btn-primary h-8 px-3 text-xs shrink-0">
                                             <Send className="h-3 w-3" /> {sub ? 'Update Submission' : 'Submit Task'}
                                           </button>
@@ -541,6 +565,7 @@ export default function StudentDashboardPage() {
                                         {draft.note && (
                                           <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{draft.note}</div>
                                         )}
+                                        {sub?.submission_storage_path && !draft.fileName && <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>Current file: {sub.file_name}</div>}
                                       </form>
                                     );
                                   })}

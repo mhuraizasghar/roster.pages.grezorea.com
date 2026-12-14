@@ -14,12 +14,14 @@ import {
 import {
   addSubjectMaterial,
   createClassroomTask,
+  downloadTaskSubmission,
+  downloadSubjectMaterial,
   deleteClassroomTask,
   deleteSubjectMaterial,
   enrollGroupInSubject,
   enrollStudentsInSubject,
+  fetchSubjectGroupLinks,
   fetchTeacherClassroomData,
-  getSubjectGroupLinks,
   gradeTaskSubmission,
   unenrollStudentFromSubject,
   unlinkGroupFromSubject,
@@ -29,7 +31,7 @@ import { useToast } from '../Toast';
 
 export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [], groups = [], initialFolderId = '' }) {
   const { showToast } = useToast();
-  const [classroom, setClassroom] = useState({ ready: true, enrollments: [], materials: [], tasks: [], submissions: [] });
+  const [classroom, setClassroom] = useState({ ready: true, enrollments: [], materials: [], tasks: [], submissions: [], subjectGroupLinks: {} });
   const [loading, setLoading] = useState(true);
   const [selectedFolderId, setSelectedFolderId] = useState(initialFolderId || '');
 
@@ -38,6 +40,8 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
   const [matDesc, setMatDesc] = useState('');
   const [matUrl, setMatUrl] = useState('');
   const [matFileName, setMatFileName] = useState('');
+  const [matIsCompressed, setMatIsCompressed] = useState(false);
+  const [matContentType, setMatContentType] = useState('');
   const [matCompressionNote, setMatCompressionNote] = useState('');
   const [savingMat, setSavingMat] = useState(false);
 
@@ -45,10 +49,16 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      showToast('Course files must be 50 MB or smaller.', 'warning');
+      return;
+    }
     try {
       const res = await compressFileLossless(file);
       setMatUrl(res.dataUrl);
       setMatFileName(res.fileName);
+      setMatIsCompressed(res.compressed);
+      setMatContentType(file.type || 'application/octet-stream');
       if (!matTitle.trim()) setMatTitle(res.fileName);
       setMatCompressionNote(
         res.compressed
@@ -66,6 +76,8 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
   const [taskDueAt, setTaskDueAt] = useState('');
   const [taskPoints, setTaskPoints] = useState(100);
   const [taskAttachmentUrl, setTaskAttachmentUrl] = useState('');
+  const [taskSubmissionType, setTaskSubmissionType] = useState('any');
+  const [taskKind, setTaskKind] = useState('assignment');
   const [savingTask, setSavingTask] = useState(false);
 
   // Enrollment
@@ -74,7 +86,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
   const [selectedStudentEmails, setSelectedStudentEmails] = useState([]);
   const [studentPickerOpen, setStudentPickerOpen] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
-  const [groupLinksMap, setGroupLinksMap] = useState(() => getSubjectGroupLinks());
+  const [groupLinksMap, setGroupLinksMap] = useState({});
   const [enrolling, setEnrolling] = useState(false);
 
   // Grading state keyed by submission id
@@ -100,6 +112,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
     try {
       const res = await fetchTeacherClassroomData();
       setClassroom(res);
+      setGroupLinksMap(res.subjectGroupLinks || {});
     } catch (err) {
       showToast(err.message || 'Could not load classroom data.', 'error');
     } finally {
@@ -129,9 +142,9 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
     if (!selectedFolderId || !enrollEmail.trim()) return;
     setEnrolling(true);
     try {
-      await enrollStudentsInSubject({ folderId: selectedFolderId, studentEmails: [enrollEmail] });
+      const rows = await enrollStudentsInSubject({ folderId: selectedFolderId, studentEmails: [enrollEmail] });
       setEnrollEmail('');
-      showToast('Student enrolled in subject.');
+      showToast(rows.emailStatus?.failed ? 'Student enrolled, but the notification email could not be sent.' : 'Student enrolled in subject.');
       loadData();
     } catch (err) {
       showToast(err.message || 'Could not enroll student.', 'error');
@@ -167,9 +180,9 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
         groups,
         rosterEntries,
       });
-      setGroupLinksMap(getSubjectGroupLinks());
+      setGroupLinksMap((await fetchTeacherClassroomData()).subjectGroupLinks || {});
       const grpName = groups.find((g) => g.id === selectedGroupId)?.name || 'Group';
-      showToast(`Assigned ${grpName} to subject (${res.enrolledCount} student(s) enrolled; future group members auto-enroll).`);
+      showToast(`Assigned ${grpName} to subject (${res.enrolledCount} student(s) enrolled; future group members auto-enroll).${res.emailStatus?.failed ? ` ${res.emailStatus.failed} enrollment email(s) failed.` : ''}`, res.emailStatus?.failed ? 'warning' : 'success');
       setSelectedGroupId('');
       loadData();
     } catch (err) {
@@ -183,8 +196,8 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
     if (!selectedFolderId || !selectedStudentEmails.length) return;
     setEnrolling(true);
     try {
-      await enrollStudentsInSubject({ folderId: selectedFolderId, studentEmails: selectedStudentEmails });
-      showToast(`Enrolled ${selectedStudentEmails.length} student(s) in this subject.`);
+      const rows = await enrollStudentsInSubject({ folderId: selectedFolderId, studentEmails: selectedStudentEmails });
+      showToast(`Enrolled ${selectedStudentEmails.length} student(s) in this subject.${rows.emailStatus?.failed ? ` ${rows.emailStatus.failed} enrollment email(s) failed.` : ''}`, rows.emailStatus?.failed ? 'warning' : 'success');
       setSelectedStudentEmails([]);
       setStudentPickerOpen(false);
       loadData();
@@ -218,11 +231,15 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
         description: matDesc,
         resourceUrl: matUrl,
         fileName: matFileName,
+        isCompressed: matIsCompressed,
+        contentType: matContentType,
       });
       setMatTitle('');
       setMatDesc('');
       setMatUrl('');
       setMatFileName('');
+      setMatIsCompressed(false);
+      setMatContentType('');
       showToast('Course material added.');
       loadData();
     } catch (err) {
@@ -237,7 +254,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
     if (!taskTitle.trim()) return;
     setSavingTask(true);
     try {
-      await createClassroomTask({
+      const task = await createClassroomTask({
         folderId: selectedFolderId || null,
         title: taskTitle,
         instructions: taskInstructions,
@@ -245,12 +262,16 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
         dueAt: taskDueAt ? new Date(taskDueAt).toISOString() : null,
         maxPoints: taskPoints,
         targetType: selectedFolderId ? 'subject' : 'all_roster',
+        submissionType: taskSubmissionType,
+        taskKind,
       });
       setTaskTitle('');
       setTaskInstructions('');
       setTaskDueAt('');
       setTaskAttachmentUrl('');
-      showToast('Task assignment published.');
+      setTaskSubmissionType('any');
+      setTaskKind('assignment');
+      showToast(`Task published. ${task.emailStatus?.sent || 0} notification email(s) sent${task.emailStatus?.failed ? `; ${task.emailStatus.failed} failed` : ''}.`, task.emailStatus?.failed ? 'warning' : 'success');
       loadData();
     } catch (err) {
       showToast(err.message || 'Could not create task.', 'error');
@@ -281,7 +302,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
           Subject Classroom tables not initialized yet
         </div>
         <p style={{ color: 'var(--eval-muted)' }}>
-          Run <code>supabase/migrations/012_classroom_subjects_and_tasks.sql</code> in your Supabase SQL Editor to enable Subject Enrollments, Course Materials, and Task Submissions.
+          Run migrations <code>012_classroom_subjects_and_tasks.sql</code> and <code>014</code> through <code>017</code> in your Supabase SQL Editor to enable subject assignments, private files, and task submission formats.
         </p>
       </div>
     );
@@ -297,8 +318,8 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
           <select
             value={selectedFolderId}
             onChange={(e) => setSelectedFolderId(e.target.value)}
-            className="h-8 px-2 text-xs bg-transparent border-0 border-b rounded-none focus:outline-none"
-            style={{ borderColor: 'var(--eval-border-strong)' }}
+            className="eval-input h-10 w-full min-w-[12rem] max-w-sm px-3 text-sm rounded"
+            aria-label="Choose a subject classroom"
           >
             {subjectFolders.length === 0 ? (
               <option value="">No subject folders yet</option>
@@ -356,7 +377,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
             <select
               value={selectedGroupId}
               onChange={(e) => setSelectedGroupId(e.target.value)}
-              className="eval-input h-8 flex-1 text-xs rounded"
+              className="eval-input h-11 w-full min-w-0 flex-1 text-sm rounded"
               aria-label="Assign group to subject"
             >
               <option value="">Assign a group to auto-enroll its students…</option>
@@ -404,9 +425,13 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      unlinkGroupFromSubject(selectedFolderId, gid);
-                      setGroupLinksMap(getSubjectGroupLinks());
+                    onClick={async () => {
+                      try {
+                        await unlinkGroupFromSubject(selectedFolderId, gid);
+                        setGroupLinksMap(await fetchSubjectGroupLinks());
+                      } catch (err) {
+                        showToast(err.message || 'Could not unlink group.', 'error');
+                      }
                     }}
                     aria-label={`Unlink ${g.name}`}
                     className="hover:opacity-70"
@@ -531,7 +556,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
             required
           />
           <input
-            type="url"
+            type="text"
             value={matUrl}
             onChange={(e) => setMatUrl(e.target.value)}
             placeholder="Resource / Drive / PDF link (optional)"
@@ -576,15 +601,14 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {m.resource_url && (
-                    <a
-                      href={m.resource_url}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={async () => { try { await downloadSubjectMaterial(m); } catch (err) { showToast(err.message || 'Could not open course file.', 'error'); } }}
                       className="inline-flex items-center gap-1 text-[11px] underline"
                       style={{ color: 'var(--eval-accent)' }}
                     >
                       Open <ExternalLink className="h-3 w-3" />
-                    </a>
+                    </button>
                   )}
                   <button
                     type="button"
@@ -608,10 +632,14 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
       <section className="eval-card p-4 space-y-4">
         <h3 className="text-sm font-semibold flex items-center gap-1.5">
           <ClipboardList className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
-          Task Assignments &amp; Submissions
+          Written Assignments &amp; Lab Tasks <span className="font-normal" style={{ color: 'var(--eval-muted)' }}>(separate from quizzes)</span>
         </h3>
 
         <form onSubmit={handleCreateTask} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <select value={taskKind} onChange={(e) => setTaskKind(e.target.value)} className="eval-input h-10 text-sm rounded sm:col-span-3" aria-label="Work type">
+            <option value="assignment">Written assignment</option>
+            <option value="lab_task">Lab task</option>
+          </select>
           <input
             type="text"
             value={taskTitle}
@@ -635,6 +663,17 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
             placeholder="Instructions for students…"
             className="eval-input text-xs rounded sm:col-span-3"
           />
+          <select
+            value={taskSubmissionType}
+            onChange={(e) => setTaskSubmissionType(e.target.value)}
+            className="eval-input h-10 text-sm rounded sm:col-span-3"
+            aria-label="Student submission format"
+          >
+            <option value="any">Student may submit text, a link, or a file</option>
+            <option value="text">Text response only</option>
+            <option value="link">Link only</option>
+            <option value="file">File upload only</option>
+          </select>
           <input
             type="url"
             value={taskAttachmentUrl}
@@ -663,7 +702,10 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
                 <div key={task.id} className="border rounded p-3 space-y-2.5 text-xs" style={{ borderColor: 'var(--eval-border)' }}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <div className="font-semibold">{task.title}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold">{task.title}</span>
+                        <span className="eval-badge eval-badge-neutral text-[10px]">{task.task_kind === 'lab_task' ? 'Lab task' : 'Assignment'}</span>
+                      </div>
                       {task.instructions && (
                         <p className="text-[11px] mt-0.5" style={{ color: 'var(--eval-muted)' }}>
                           {task.instructions}
@@ -673,6 +715,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
                         Max {task.max_points} pts
                         {task.due_at ? ` · Due ${new Date(task.due_at).toLocaleString()}` : ''}
                         {` · ${subs.length} submission${subs.length === 1 ? '' : 's'}`}
+                        {` · ${task.submission_type || 'any'} response`}
                       </div>
                     </div>
                     <button
@@ -702,17 +745,15 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
                             </span>
                           </div>
                           {sub.submission_text && <p className="text-[11px]">{sub.submission_text}</p>}
-                          {sub.submission_url && (
-                            <a
-                              href={sub.submission_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-[11px] underline"
-                              style={{ color: 'var(--eval-accent)' }}
-                            >
-                              <Paperclip className="h-3 w-3" /> {sub.file_name || 'View submitted link/file'}
+                          {sub.submission_storage_path ? (
+                            <button type="button" onClick={async () => { try { await downloadTaskSubmission(sub); } catch (err) { showToast(err.message || 'Could not open student file.', 'error'); } }} className="inline-flex items-center gap-1 text-[11px] underline" style={{ color: 'var(--eval-accent)' }}>
+                              <Paperclip className="h-3 w-3" /> Download {sub.file_name || 'submitted file'}
+                            </button>
+                          ) : sub.submission_url ? (
+                            <a href={sub.submission_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] underline" style={{ color: 'var(--eval-accent)' }}>
+                              <Paperclip className="h-3 w-3" /> {sub.file_name || 'Open submitted link'}
                             </a>
-                          )}
+                          ) : null}
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             <input
                               type="number"

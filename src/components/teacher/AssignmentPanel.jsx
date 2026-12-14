@@ -14,22 +14,37 @@ import { api } from '../../lib/api';
 import {
   fetchTeacherClassroomData,
   getGroupDescendantIds,
-  getSubjectGroupLinks,
 } from '../../lib/classroomService';
 import { useToast } from '../Toast';
 
 const normEmail = (entry) => String(entry?.studentEmail || entry?.email || '').trim().toLowerCase();
+
+function subjectFolderForQuiz(quiz, folders) {
+  if (!quiz?.folderId) return '';
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const seen = new Set();
+  let cursor = byId.get(quiz.folderId);
+  let root = cursor;
+  while (cursor && !seen.has(cursor.id)) {
+    seen.add(cursor.id);
+    root = cursor;
+    if (cursor.isSubject) return cursor.id;
+    cursor = byId.get(cursor.parentId);
+  }
+  return root?.id || '';
+}
 
 /**
  * Modal for assigning a quiz (creates an immutable quiz_version snapshot).
  */
 export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], folders = [], onClose, onAssigned }) {
   const [title, setTitle] = useState(quiz?.title || '');
-  const [targetType, setTargetType] = useState('all_roster');
+  const [targetType, setTargetType] = useState(quiz?.folderId ? 'subject' : 'all_roster');
   const [selectedGroupIds, setSelectedGroupIds] = useState([]);
   const [selectedEmails, setSelectedEmails] = useState([]);
-  const [selectedSubjectId, setSelectedSubjectId] = useState('');
+  const [selectedSubjectId, setSelectedSubjectId] = useState(() => subjectFolderForQuiz(quiz, folders));
   const [subjectEnrollments, setSubjectEnrollments] = useState([]);
+  const [subjectGroupLinks, setSubjectGroupLinks] = useState({});
   const [studentSearch, setStudentSearch] = useState('');
   const [groupSearch, setGroupSearch] = useState('');
   const [dueAt, setDueAt] = useState('');
@@ -49,15 +64,19 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], folders
 
   useEffect(() => {
     if (!selectedSubjectId && subjectFolders.length > 0) {
-      const match = quiz?.folderId ? subjectFolders.find((f) => f.id === quiz.folderId) : null;
+      const subjectId = subjectFolderForQuiz(quiz, folders);
+      const match = subjectFolders.find((f) => f.id === subjectId);
       setSelectedSubjectId(match?.id || subjectFolders[0].id);
     }
-  }, [subjectFolders, selectedSubjectId, quiz?.folderId]);
+  }, [subjectFolders, selectedSubjectId, quiz, folders]);
 
   useEffect(() => {
     if (targetType !== 'subject') return;
     fetchTeacherClassroomData()
-      .then((res) => setSubjectEnrollments(res?.enrollments || []))
+      .then((res) => {
+        setSubjectEnrollments(res?.enrollments || []);
+        setSubjectGroupLinks(res?.subjectGroupLinks || {});
+      })
       .catch(() => null);
   }, [targetType]);
 
@@ -81,8 +100,7 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], folders
         .map((enr) => String(enr.student_email || '').trim().toLowerCase())
         .filter(Boolean),
     );
-    const links = getSubjectGroupLinks();
-    const linkedGroupIds = Array.isArray(links[selectedSubjectId]) ? links[selectedSubjectId] : [];
+    const linkedGroupIds = Array.isArray(subjectGroupLinks[selectedSubjectId]) ? subjectGroupLinks[selectedSubjectId] : [];
     if (linkedGroupIds.length) {
       const expandedGroupIds = new Set();
       for (const gid of linkedGroupIds) {
@@ -96,7 +114,7 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], folders
       }
     }
     return [...emails];
-  }, [selectedSubjectId, subjectEnrollments, groups, rosterEntries]);
+  }, [selectedSubjectId, subjectEnrollments, subjectGroupLinks, groups, rosterEntries]);
 
   if (!quiz) return null;
 
@@ -119,6 +137,7 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], folders
     let finalTargetType = targetType;
     let finalGroupIds = [];
     let finalEmails = [];
+    let subjectFolderId = null;
 
     if (targetType === 'groups') {
       if (selectedGroupIds.length === 0) {
@@ -147,6 +166,7 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], folders
       }
       finalTargetType = 'students';
       finalEmails = subjectTargetEmails;
+      subjectFolderId = selectedSubjectId;
     }
 
     setSubmitting(true);
@@ -157,6 +177,7 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], folders
         targetType: finalTargetType,
         targetGroupIds: finalTargetType === 'groups' ? finalGroupIds : [],
         targetEmails: finalTargetType === 'students' ? finalEmails : [],
+        subjectFolderId,
         dueAt: dueAt ? new Date(dueAt).toISOString() : null,
         settings: {
           timeLimitMin: Math.max(0, Number(timeLimitMin || 0)),
@@ -271,7 +292,7 @@ export function AssignQuizModal({ quiz, groups = [], rosterEntries = [], folders
                       <select
                         value={selectedSubjectId}
                         onChange={(e) => setSelectedSubjectId(e.target.value)}
-                        className="eval-input h-8 text-xs"
+                        className="eval-input h-11 w-full px-3 text-sm"
                         aria-label="Select subject"
                       >
                         {subjectFolders.map((f) => (

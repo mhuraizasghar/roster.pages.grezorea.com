@@ -229,6 +229,10 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
       result = await activeMailer.sendStudentInvitation({ to, ...data });
     } else if (template === 'assignment-published') {
       result = await activeMailer.sendAssignmentPublished({ to, ...data });
+    } else if (template === 'subject-enrollment') {
+      result = await activeMailer.sendSubjectEnrollment({ to, ...data });
+    } else if (template === 'classroom-task-published') {
+      result = await activeMailer.sendClassroomTaskPublished({ to, ...data });
     } else if (template === 'password-reset') {
       result = await activeMailer.sendPasswordReset({ to, displayName: data.displayName, token: String(data.code || data.token || '') });
     } else if (template === 'email-verification') {
@@ -1523,6 +1527,9 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
         id: attempt.id,
         title: version?.title || 'Assessment',
         subject: version?.subject || 'General',
+        targetType: asg.targetType,
+        targetEmails: asg.targetEmails || [],
+        targetGroupIds: asg.targetGroupIds || [],
         studentEmail: attempt.studentEmail,
         status: attempt.status,
         score: attempt.score,
@@ -1871,6 +1878,7 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
         code: rm.code,
         title: rm.title,
         mode: rm.mode,
+        studentEmails: (rm.participants || []).map((p) => String(p.studentEmail || '').toLowerCase()).filter(Boolean),
         submissions: atts.length,
         averagePercent: avg,
         createdAt: rm.endedAt || rm.createdAt,

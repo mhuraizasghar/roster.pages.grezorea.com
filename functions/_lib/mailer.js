@@ -169,6 +169,42 @@ export function buildTemplateEmail({ template, data = {}, appUrl = 'https://rost
     };
   }
 
+  if (template === 'subject-enrollment') {
+    const studentName = String(data.studentName || 'Student').trim();
+    const teacherName = String(data.teacherName || 'Instructor').trim();
+    const subject = String(data.subject || 'your subject').trim();
+    const loginUrl = `${appUrl}/student/login`;
+    return {
+      subject: `You are enrolled in ${subject} on Roster`,
+      html: renderEmailLayout({
+        appUrl,
+        eyebrow: 'Subject Enrollment',
+        heading: `Welcome to ${subject}`,
+        bodyHtml: `<p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName)},</p><p style="margin:0 0 18px 0;"><strong>${escapeHtml(teacherName)}</strong> enrolled you in <strong>${escapeHtml(subject)}</strong>. Sign in to your Student Portal to view course materials and assignments for this subject.</p><a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Student Portal</a>`,
+      }),
+      text: `Hello ${studentName},\n\n${teacherName} enrolled you in ${subject}. Sign in at ${loginUrl} to view course materials and assignments.\n`,
+    };
+  }
+
+  if (template === 'classroom-task-published') {
+    const studentName = String(data.studentName || 'Student').trim();
+    const teacherName = String(data.teacherName || 'Instructor').trim();
+    const title = String(data.title || 'New coursework').trim();
+    const kind = String(data.kind || 'assignment').trim();
+    const dueAt = data.dueAt ? String(data.dueAt) : '';
+    const loginUrl = `${appUrl}/student/login`;
+    return {
+      subject: `${title} - New ${kind} in Roster`,
+      html: renderEmailLayout({
+        appUrl,
+        eyebrow: 'New Coursework',
+        heading: title,
+        bodyHtml: `<p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName)},</p><p style="margin:0 0 18px 0;"><strong>${escapeHtml(teacherName)}</strong> posted a new ${escapeHtml(kind)}: <strong>${escapeHtml(title)}</strong>${dueAt ? `, due ${escapeHtml(dueAt)}` : ''}. Sign in to your Student Portal to read the instructions and submit your work.</p><a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Student Portal</a>`,
+      }),
+      text: `Hello ${studentName},\n\n${teacherName} posted a new ${kind}: ${title}.${dueAt ? ` Due: ${dueAt}.` : ''}\nSign in at ${loginUrl} to read instructions and submit your work.\n`,
+    };
+  }
+
   if (template === 'password-reset') {
     const code = String(data.code || data.token || '').trim();
     const displayName = String(data.displayName || 'Instructor').trim();

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -12,10 +12,17 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api, getStoredToken } from '../../lib/api';
+import { downloadTaskSubmission } from '../../lib/classroomService';
 import { useToast } from '../Toast';
 
 export default function ReportsPanel({ initialTarget = null, onSelectTarget = null }) {
-  const [overview, setOverview] = useState({ assignmentReports: [], roomReports: [] });
+  const [overview, setOverview] = useState({ assignmentReports: [], roomReports: [], taskReports: [] });
+  const [groups, setGroups] = useState([]);
+  const [rosterEntries, setRosterEntries] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [subjectFilter, setSubjectFilter] = useState('');
+  const [groupFilter, setGroupFilter] = useState('');
+  const [studentFilter, setStudentFilter] = useState('');
   const [selected, setSelected] = useState(initialTarget);
 
   const selectReport = (target) => {
@@ -32,11 +39,19 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
   const loadOverview = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/api/reports/overview');
+      const [res, roster, library] = await Promise.all([
+        api.get('/api/reports/overview'),
+        api.get('/api/roster').catch(() => ({ entries: [], groups: [] })),
+        api.get('/api/library').catch(() => ({ folders: [] })),
+      ]);
       setOverview({
         assignmentReports: res.assignmentReports || [],
         roomReports: res.roomReports || [],
+        taskReports: res.taskReports || [],
       });
+      setGroups(roster.groups || []);
+      setRosterEntries(roster.entries || []);
+      setSubjects((library.folders || []).filter((folder) => folder.isSubject || !folder.parentId));
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -74,6 +89,114 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
     if (selected) loadDetail(selected);
     else setDetail(null);
   }, [selected?.type, selected?.id]);
+
+  const groupDescendants = (rootId) => {
+    if (!rootId) return new Set();
+    const result = new Set([rootId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      groups.forEach((group) => {
+        if (group.parentId && result.has(group.parentId) && !result.has(group.id)) {
+          result.add(group.id);
+          changed = true;
+        }
+      });
+    }
+    return result;
+  };
+
+  const groupPath = (group) => {
+    const byId = new Map(groups.map((item) => [item.id, item]));
+    const parts = [group.name];
+    let cursor = byId.get(group.parentId);
+    const seen = new Set([group.id]);
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      parts.unshift(cursor.name);
+      cursor = byId.get(cursor.parentId);
+    }
+    return parts.join(' / ');
+  };
+
+  const emailMatchesFilters = (email, displayName = '') => {
+    const cleanEmail = String(email || '').toLowerCase();
+    const roster = rosterEntries.find((entry) => String(entry.studentEmail || entry.email || '').toLowerCase() === cleanEmail);
+    const q = studentFilter.trim().toLowerCase();
+    if (q && !`${displayName} ${roster?.displayName || ''} ${cleanEmail}`.toLowerCase().includes(q)) return false;
+    if (groupFilter) {
+      const ids = groupDescendants(groupFilter);
+      if (!roster?.groupId || !ids.has(roster.groupId)) return false;
+    }
+    return true;
+  };
+
+  const visibleStudentRows = useMemo(() => (detail?.studentRows || []).filter((row) =>
+    emailMatchesFilters(row.studentEmail, row.displayName)), [detail, rosterEntries, groups, groupFilter, studentFilter]);
+
+  const visibleQuestionStats = useMemo(() => (detail?.questionStats || []).map((stat) => {
+    const questionId = stat.questionId;
+    const correctCount = visibleStudentRows.filter((row) => row.answers?.some((answer) => answer.questionId === questionId && answer.isCorrect)).length;
+    return { ...stat, correctCount, accuracyPercent: visibleStudentRows.length ? Math.round((correctCount / visibleStudentRows.length) * 100) : 0 };
+  }), [detail, visibleStudentRows]);
+
+  const visibleAssignmentReports = overview.assignmentReports.filter((report) => {
+    if (subjectFilter && report.subject !== subjectFilter) return false;
+    if (studentFilter.trim()) {
+      const q = studentFilter.trim().toLowerCase();
+      if (!(report.targetEmails || []).some((email) => emailMatchesFilters(email)) && report.targetType !== 'all_roster') return false;
+      if (report.targetType === 'all_roster' && !rosterEntries.some((entry) => emailMatchesFilters(entry.studentEmail || entry.email, entry.displayName))) return false;
+      if (q && report.targetType === 'all_roster' && !rosterEntries.some((entry) => `${entry.displayName || ''} ${entry.studentEmail || entry.email || ''}`.toLowerCase().includes(q))) return false;
+    }
+    if (groupFilter) {
+      const ids = groupDescendants(groupFilter);
+      const emails = new Set(rosterEntries.filter((entry) => entry.groupId && ids.has(entry.groupId)).map((entry) => String(entry.studentEmail || entry.email || '').toLowerCase()));
+      if (report.targetType === 'groups' && !(report.targetGroupIds || []).some((id) => ids.has(id))) return false;
+      if (report.targetType !== 'groups' && report.targetType !== 'all_roster' && !(report.targetEmails || []).some((email) => emails.has(String(email).toLowerCase()))) return false;
+      if (report.targetType === 'all_roster' && !emails.size) return false;
+    }
+    return true;
+  });
+
+  const visibleRoomReports = overview.roomReports.filter((report) => {
+    if (subjectFilter) return false;
+    const recipients = report.studentEmails || [];
+    if (groupFilter || studentFilter.trim()) return recipients.some((email) => emailMatchesFilters(email));
+    return true;
+  });
+
+  const visibleTaskReports = overview.taskReports.filter((report) => {
+    if (subjectFilter && report.subject !== subjectFilter) return false;
+    const q = studentFilter.trim().toLowerCase();
+    if (q && !(report.targetEmails || []).some((email) => emailMatchesFilters(email))) return false;
+    if (groupFilter) {
+      const ids = groupDescendants(groupFilter);
+      const emails = new Set(rosterEntries.filter((entry) => entry.groupId && ids.has(entry.groupId)).map((entry) => String(entry.studentEmail || entry.email || '').toLowerCase()));
+      if (report.targetType === 'groups' && !(report.targetGroupIds || []).some((id) => ids.has(id))) return false;
+      if (report.targetType !== 'groups' && report.targetType !== 'all_roster' && !(report.targetEmails || []).some((email) => emails.has(String(email).toLowerCase()))) return false;
+      if (report.targetType === 'all_roster' && !emails.size) return false;
+    }
+    return true;
+  });
+
+  const filterControls = (
+    <div className="eval-card p-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <select value={subjectFilter} onChange={(e) => setSubjectFilter(e.target.value)} className="eval-input h-10 px-3 text-sm" aria-label="Filter reports by subject">
+        <option value="">All subjects</option>
+        {subjects.map((subject) => <option key={subject.id} value={subject.name}>{subject.name}</option>)}
+      </select>
+      <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className="eval-input h-10 px-3 text-sm" aria-label="Filter reports by group or subgroup">
+        <option value="">All groups and subgroups</option>
+        {groups.map((group) => <option key={group.id} value={group.id}>{groupPath(group)}</option>)}
+      </select>
+      <input value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)} className="eval-input h-10 px-3 text-sm" placeholder="Search student name or email" aria-label="Filter reports by student" />
+    </div>
+  );
+
+  const filteredMostMissed = visibleQuestionStats
+    .filter((item) => item.accuracyPercent < 50)
+    .sort((a, b) => a.accuracyPercent - b.accuracyPercent)
+    .slice(0, 3);
 
   const handleOverrideGrade = async (studentRow, question, ans, isCorrect, customPoints) => {
     setSavingGrade(true);
@@ -166,6 +289,8 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
           </div>
         </div>
 
+        {filterControls}
+
         {loadingDetail || !detail ? (
           <div className="eval-card p-10 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
             Loading detailed analytics...
@@ -176,21 +301,21 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <div className="text-[11px] font-semibold uppercase tracking-widest" style={{ color: 'var(--eval-accent)' }}>
-                    {selected.type === 'room' ? 'Live Room Report' : 'Assignment Report'}
+                    {selected.type === 'room' ? 'Live Room Report' : selected.type === 'task' ? `${detail.taskKind === 'lab_task' ? 'Lab Task' : 'Written Assignment'} Report` : 'Quiz Assignment Report'}
                   </div>
                   <h2 className="text-xl font-semibold mt-0.5">{detail.title}</h2>
                 </div>
                 <div className="flex items-center gap-3">
                   <div className="px-4 py-2 rounded-lg border text-center" style={{ borderColor: 'var(--eval-border)' }}>
                     <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>Submissions</div>
-                    <div className="text-lg font-bold font-mono">{detail.studentRows.length}</div>
+                    <div className="text-lg font-bold font-mono">{visibleStudentRows.length}</div>
                   </div>
                   <div className="px-4 py-2 rounded-lg border text-center" style={{ borderColor: 'var(--eval-border)' }}>
                     <div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>Class Average</div>
                     <div className="text-lg font-bold font-mono">
-                      {detail.studentRows.length
+                      {visibleStudentRows.length
                         ? `${Math.round(
-                            (detail.studentRows.reduce((s, r) => s + r.percent, 0) / detail.studentRows.length) * 10
+                            (visibleStudentRows.reduce((s, r) => s + r.percent, 0) / visibleStudentRows.length) * 10
                           ) / 10}%`
                         : '—'}
                     </div>
@@ -199,14 +324,14 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
               </div>
 
               {/* Most Missed Questions */}
-              {detail.mostMissed?.length > 0 && detail.studentRows.length > 0 && (
+              {filteredMostMissed.length > 0 && visibleStudentRows.length > 0 && (
                 <div className="pt-3 border-t space-y-2" style={{ borderColor: 'var(--eval-border)' }}>
                   <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--status-warn)' }}>
                     <AlertTriangle className="w-3.5 h-3.5" />
                     Lowest Accuracy Questions (Review Focus)
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    {detail.mostMissed.map((m) => (
+                    {filteredMostMissed.map((m) => (
                       <div key={m.questionId} className="p-3 rounded-lg border text-xs space-y-1" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}>
                         <div className="flex items-center justify-between font-semibold">
                           <span>Q{m.index}</span>
@@ -223,17 +348,17 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
             </div>
 
             {/* Question Breakdown */}
-            <div className="eval-card p-5 space-y-3">
+            {detail.questions?.length > 0 && <div className="eval-card p-5 space-y-3">
               <h3 className="text-sm font-semibold">Question Accuracy Breakdown</h3>
               <div className="space-y-3">
-                {detail.questionStats.map((qs) => (
+                {visibleQuestionStats.map((qs) => (
                   <div key={qs.questionId} className="space-y-1">
                     <div className="flex items-center justify-between text-xs gap-3">
                       <span className="font-medium truncate">
                         Q{qs.index}. {qs.prompt}
                       </span>
                       <span className="font-mono shrink-0" style={{ color: 'var(--eval-muted)' }}>
-                        {qs.correctCount}/{detail.studentRows.length} ({qs.accuracyPercent}%)
+                        {qs.correctCount}/{visibleStudentRows.length} ({qs.accuracyPercent}%)
                       </span>
                     </div>
                     <div className="w-full h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--eval-surface-muted)' }}>
@@ -253,7 +378,7 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
                   </div>
                 ))}
               </div>
-            </div>
+            </div>}
 
             {/* Student Results Table */}
             <div className="eval-card overflow-hidden">
@@ -276,20 +401,22 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
                     </tr>
                   </thead>
                   <tbody className="divide-y" style={{ borderColor: 'var(--eval-border)' }}>
-                    {detail.studentRows.length === 0 ? (
+                    {visibleStudentRows.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-8 text-center" style={{ color: 'var(--eval-muted)' }}>
                           No completed student submissions recorded yet.
                         </td>
                       </tr>
                     ) : (
-                      detail.studentRows.map((row) => (
+                      visibleStudentRows.map((row) => (
                         <tr key={row.attemptId}>
                           <td className="py-3 px-4">
                             <div className="font-medium">{row.displayName}</div>
                             <div className="text-[11px] font-mono" style={{ color: 'var(--eval-muted)' }}>
                               {row.studentEmail}
                             </div>
+                            {row.submissionText && <div className="mt-1 max-w-sm whitespace-pre-wrap text-[11px]">{row.submissionText}</div>}
+                            {row.feedback && <div className="mt-1 text-[11px]" style={{ color: 'var(--eval-muted)' }}>Feedback: {row.feedback}</div>}
                           </td>
                           <td className="py-3 px-4">
                             <span className={row.status === 'late' ? 'eval-badge eval-badge-warn' : 'eval-badge eval-badge-pass'}>
@@ -304,13 +431,13 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
                             {row.submittedAt ? new Date(row.submittedAt).toLocaleString() : '—'}
                           </td>
                           <td className="py-3 px-4 text-right">
-                            <button
+                            {selected.type === 'task' && row.submissionStoragePath ? <button type="button" onClick={async () => { try { await downloadTaskSubmission(row); } catch (err) { showToast(err.message || 'Could not download student work.', 'error'); } }} className="eval-btn-secondary py-1 px-2.5 text-xs"><Download className="h-3.5 w-3.5"/>Download</button> : selected.type === 'task' && row.submissionUrl ? <a href={row.submissionUrl} target="_blank" rel="noreferrer" className="eval-btn-secondary py-1 px-2.5 text-xs">Open Link</a> : selected.type !== 'task' && <button
                               type="button"
                               onClick={() => setInspectStudent(row)}
                               className="eval-btn-secondary py-1 px-2.5 text-xs"
                             >
                               <Edit3 className="w-3.5 h-3.5" /> Grade / Inspect
-                            </button>
+                            </button>}
                           </td>
                         </tr>
                       ))
@@ -401,19 +528,20 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
 
   return (
     <div className="space-y-6">
+      {filterControls}
       {/* Assignments Reports */}
       <div className="space-y-3">
         <h3 className="text-sm font-semibold flex items-center gap-2">
           <FileSpreadsheet className="w-4 h-4" style={{ color: 'var(--eval-accent)' }} />
-          Assignment Reports ({overview.assignmentReports.length})
+          Assignment Reports ({visibleAssignmentReports.length})
         </h3>
-        {overview.assignmentReports.length === 0 ? (
+        {visibleAssignmentReports.length === 0 ? (
           <div className="eval-card p-6 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
             No assignments created yet.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {overview.assignmentReports.map((rep) => (
+            {visibleAssignmentReports.map((rep) => (
               <button
                 key={rep.id}
                 type="button"
@@ -436,19 +564,41 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
         )}
       </div>
 
+      <div className="space-y-3">
+        <h3 className="text-sm font-semibold flex items-center gap-2">
+          <FileSpreadsheet className="w-4 h-4" style={{ color: 'var(--eval-accent)' }} />
+          Written Assignment &amp; Lab Task Reports ({visibleTaskReports.length})
+        </h3>
+        {visibleTaskReports.length === 0 ? (
+          <div className="eval-card p-6 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>No coursework matches these filters.</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {visibleTaskReports.map((report) => (
+              <button key={report.id} type="button" onClick={() => selectReport({ type: 'task', id: report.id })} className="eval-card eval-card-hover p-5 text-left flex items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <div className="text-sm font-semibold truncate">{report.title}</div>
+                  <div className="text-xs" style={{ color: 'var(--eval-muted)' }}>{report.subject} · {report.taskKind === 'lab_task' ? 'Lab task' : 'Assignment'} · {report.submissions} submission(s)</div>
+                </div>
+                <div className="text-right shrink-0"><div className="text-lg font-bold font-mono">{report.averagePercent}%</div><div className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>Graded average</div></div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Live Room Reports */}
       <div className="space-y-3">
         <h3 className="text-sm font-semibold flex items-center gap-2">
           <BarChart3 className="w-4 h-4" style={{ color: 'var(--eval-accent)' }} />
-          Ended Live Room Reports ({overview.roomReports.length})
+          Ended Live Room Reports ({visibleRoomReports.length})
         </h3>
-        {overview.roomReports.length === 0 ? (
+        {visibleRoomReports.length === 0 ? (
           <div className="eval-card p-6 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
             End a live room session to automatically record its class report and scores.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {overview.roomReports.map((rep) => (
+            {visibleRoomReports.map((rep) => (
               <button
                 key={rep.id}
                 type="button"

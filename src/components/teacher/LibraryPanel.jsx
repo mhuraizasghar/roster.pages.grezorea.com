@@ -594,9 +594,22 @@ export default function LibraryPanel({
 
   const handleMoveSubmit = async (targetFolderId) => {
     if (!movingItem) return;
-    const targetName = targetFolderId ? folders.find((f) => f.id === targetFolderId)?.name : null;
+    const targetName = targetFolderId ? getFolderPath(targetFolderId) : null;
     await moveItemToFolder(movingItem, targetFolderId, targetName);
     setMovingItem(null);
+  };
+
+  const getFolderPath = (folderId) => {
+    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    const path = [];
+    const seen = new Set();
+    let cursor = byId.get(folderId);
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      path.unshift(cursor.name);
+      cursor = byId.get(cursor.parentId);
+    }
+    return path.join(' / ');
   };
 
   const trashCount = trashFolders.length + trashQuizzes.length;
@@ -605,7 +618,48 @@ export default function LibraryPanel({
     const children = folders.filter((item) => item.parentId === folder.id);
     const files = quizzes.filter((item) => item.folderId === folder.id);
     const expanded = expandedFolders.has(folder.id);
-    return <React.Fragment key={`tree-${folder.id}`}><div className="flex items-center gap-1 py-1" style={{paddingLeft:`${depth * 16}px`}}><button type="button" onClick={()=>setExpandedFolders(old=>{const next=new Set(old);next.has(folder.id)?next.delete(folder.id):next.add(folder.id);return next})} aria-label={`${expanded?'Collapse':'Expand'} ${folder.name}`} className="p-1"><ChevronRight className={`h-3.5 w-3.5 transition-transform ${expanded?'rotate-90':''}`}/></button><Folder className="h-3.5 w-3.5"/><button type="button" onClick={()=>{setSearch('');setCurrentFolderId(folder.id)}} className="min-w-0 truncate text-left text-xs hover:underline">{folder.name}</button><span className="ml-auto pr-2 text-[10px]" style={{color:'var(--eval-muted)'}}>{children.length+files.length} items</span></div>{expanded&&<>{children.map((child)=>renderFolderTree(child,depth+1))}{files.map((quiz)=><button key={`tree-q-${quiz.id}`} type="button" onClick={()=>onEditQuiz(quiz)} className="flex w-full items-center gap-2 py-1 text-left text-xs" style={{paddingLeft:`${(depth+1)*16+24}px`}}><FileText className="h-3.5 w-3.5"/>{quiz.title}</button>)}</>}</React.Fragment>;
+    return (
+      <React.Fragment key={`tree-${folder.id}`}>
+        <div
+          className={`flex min-h-10 items-center gap-1 rounded px-1 py-1 ${dropTarget?.kind === 'folder' && dropTarget.id === folder.id && dropTarget.mode === 'inside' ? 'bg-[var(--eval-surface-muted)] ring-2 ring-inset ring-[var(--eval-accent)]' : ''}`}
+          style={{ paddingLeft: `${depth * 16}px` }}
+          onDragOver={(e) => {
+            if (!dragState || (dragState.kind === 'folder' && dragState.id === folder.id)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            setDropTarget({ kind: 'folder', id: folder.id, mode: 'inside' });
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget) && dropTarget?.kind === 'folder' && dropTarget.id === folder.id) setDropTarget(null);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            const item = getDraggedItem(e);
+            setDropTarget(null);
+            setDragState(null);
+            if (item && !(item.kind === 'folder' && item.id === folder.id)) moveItemToFolder(item, folder.id, getFolderPath(folder.id));
+          }}
+        >
+          <button type="button" onClick={() => setExpandedFolders((old) => { const next = new Set(old); next.has(folder.id) ? next.delete(folder.id) : next.add(folder.id); return next; })} aria-label={`${expanded ? 'Collapse' : 'Expand'} ${folder.name}`} className="p-2">
+            <ChevronRight className={`h-4 w-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
+          </button>
+          <Folder className="h-4 w-4 shrink-0" />
+          <button
+            type="button"
+            draggable
+            onDragStart={(e) => { e.stopPropagation(); handleDragStart(e, { kind: 'folder', id: folder.id, title: folder.name }); }}
+            onDragEnd={handleDragEnd}
+            onClick={() => { setSearch(''); setCurrentFolderId(folder.id); }}
+            className="min-w-0 flex-1 truncate py-1 text-left text-sm hover:underline"
+          >{folder.name}</button>
+          <span className="px-2 text-[11px]" style={{ color: 'var(--eval-muted)' }}>{children.length + files.length} items</span>
+        </div>
+        {expanded && <>
+          {children.map((child) => renderFolderTree(child, depth + 1))}
+          {files.map((quiz) => <button key={`tree-q-${quiz.id}`} type="button" onClick={() => onEditQuiz(quiz)} className="flex min-h-9 w-full items-center gap-2 py-1 text-left text-sm" style={{ paddingLeft: `${(depth + 1) * 16 + 32}px` }}><FileText className="h-4 w-4" />{quiz.title}</button>)}
+        </>}
+      </React.Fragment>
+    );
   };
 
   const folderPreviewTree = useMemo(() => {
@@ -703,7 +757,7 @@ export default function LibraryPanel({
               value={sortBy}
               onChange={(event) => setSortBy(event.target.value)}
               aria-label="Sort library"
-              className="h-8 px-2.5 py-1 text-xs border rounded focus:outline-none lg:w-44"
+              className="h-10 px-3 py-1 text-sm border rounded focus:outline-none lg:w-48"
               style={{ borderColor: 'var(--eval-border-strong)', backgroundColor: 'var(--eval-surface)', color: 'var(--eval-ink)' }}
             >
               <option value="custom">Sort: Custom Order</option>
@@ -1169,17 +1223,20 @@ export default function LibraryPanel({
 
       {/* Move Modal */}
       {movingItem && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="eval-card p-6 max-w-sm w-full space-y-4">
-            <h3 className="text-base font-semibold">Move &ldquo;{movingItem.title}&rdquo;</h3>
-            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setMovingItem(null); }}>
+          <div className="eval-card p-5 sm:p-6 max-w-xl w-full space-y-4" role="dialog" aria-modal="true" aria-labelledby="move-folder-title">
+            <div>
+              <h3 id="move-folder-title" className="text-base font-semibold">Move &ldquo;{movingItem.title}&rdquo;</h3>
+              <p className="mt-1 text-sm" style={{ color: 'var(--eval-muted)' }}>Choose a destination. Folder paths show the full parent chain.</p>
+            </div>
+            <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-1">
               <button
                 type="button"
                 onClick={() => handleMoveSubmit(null)}
-                className="w-full text-left px-3 py-2 rounded-lg border text-xs hover:bg-[var(--eval-surface-muted)]"
+                className="w-full min-h-11 text-left px-3 py-2.5 rounded-lg border text-sm hover:bg-[var(--eval-surface-muted)]"
                 style={{ borderColor: 'var(--eval-border)' }}
               >
-                Root (All Subjects)
+                All Subjects (root)
               </button>
               {folders
                 .filter((f) => {
@@ -1199,16 +1256,17 @@ export default function LibraryPanel({
                     key={f.id}
                     type="button"
                     onClick={() => handleMoveSubmit(f.id)}
-                    className="w-full text-left px-3 py-2 rounded-lg border text-xs hover:bg-[var(--eval-surface-muted)] flex items-center gap-2"
+                    aria-label={`Move into ${getFolderPath(f.id)}`}
+                    className="w-full min-h-11 text-left px-3 py-2.5 rounded-lg border text-sm hover:bg-[var(--eval-surface-muted)] flex items-center gap-2"
                     style={{ borderColor: 'var(--eval-border)' }}
                   >
                     <Folder className="w-3.5 h-3.5" style={{ color: 'var(--eval-accent)' }} />
-                    {f.name}
+                    <span className="truncate">{getFolderPath(f.id)}</span>
                   </button>
                 ))}
             </div>
             <div className="flex justify-end">
-              <button type="button" onClick={() => setMovingItem(null)} className="eval-btn-secondary text-xs">Cancel</button>
+              <button type="button" onClick={() => setMovingItem(null)} className="eval-btn-secondary min-h-10 px-4 text-sm">Cancel</button>
             </div>
           </div>
         </div>

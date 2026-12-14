@@ -40,6 +40,14 @@ export async function decompressDataUrl(dataUrl) {
   return URL.createObjectURL(new Blob([buffer]));
 }
 
+export async function decompressGzipBlob(blob, type = 'application/octet-stream') {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('This browser cannot open compressed course files. Download the .gz file and extract it locally.');
+  }
+  const stream = blob.stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream, { headers: { 'Content-Type': type } }).blob();
+}
+
 export function formatBytes(bytes) {
   const n = Number(bytes || 0);
   if (n < 1024) return `${n} B`;

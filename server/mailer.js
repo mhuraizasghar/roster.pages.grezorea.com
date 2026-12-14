@@ -269,6 +269,31 @@ export function createMailer(options = {}) {
       });
     },
 
+    sendSubjectEnrollment({ to, studentName, teacherName, subject }) {
+      const loginUrl = `${cfg.appUrl}/student/login`;
+      const subjectName = subject || 'your subject';
+      const html = renderEmailLayout({
+        appUrl: cfg.appUrl,
+        eyebrow: 'Subject Enrollment',
+        heading: `Welcome to ${subjectName}`,
+        bodyHtml: `<p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName || 'Student')},</p><p style="margin:0 0 18px 0;"><strong>${escapeHtml(teacherName || 'Instructor')}</strong> enrolled you in <strong>${escapeHtml(subjectName)}</strong>. Sign in to your Student Portal to view course materials and assignments for this subject.</p><a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Student Portal</a>`,
+      });
+      return send({ to, subject: `You are enrolled in ${subjectName} on Roster`, html, text: `${teacherName || 'Instructor'} enrolled you in ${subjectName}. Sign in at ${loginUrl} to view course materials and assignments.\n` });
+    },
+
+    sendClassroomTaskPublished({ to, studentName, teacherName, title, kind, dueAt }) {
+      const loginUrl = `${cfg.appUrl}/student/login`;
+      const taskKind = kind || 'assignment';
+      const dueLabel = dueAt ? new Date(dueAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+      const html = renderEmailLayout({
+        appUrl: cfg.appUrl,
+        eyebrow: 'New Coursework',
+        heading: title || 'New coursework',
+        bodyHtml: `<p style="margin:0 0 12px 0;">Hello ${escapeHtml(studentName || 'Student')},</p><p style="margin:0 0 18px 0;"><strong>${escapeHtml(teacherName || 'Instructor')}</strong> posted a new ${escapeHtml(taskKind)}: <strong>${escapeHtml(title || 'New coursework')}</strong>${dueLabel ? `, due ${escapeHtml(dueLabel)}` : ''}. Sign in to your Student Portal to read instructions and submit your work.</p><a href="${escapeHtml(loginUrl)}" style="display:inline-block;background-color:#49111c;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Student Portal</a>`,
+      });
+      return send({ to, subject: `${title || 'New coursework'} - New ${taskKind} in Roster`, html, text: `${teacherName || 'Instructor'} posted ${taskKind}: ${title || 'New coursework'}.${dueLabel ? ` Due: ${dueLabel}.` : ''}\nSign in at ${loginUrl} to read instructions and submit your work.\n` });
+    },
+
     sendGradeUpdated({ to, studentName, title, score, maxScore, percent, attemptId }) {
       const reviewUrl = `${cfg.appUrl}/review/${encodeURIComponent(attemptId)}`;
       const html = renderEmailLayout({
