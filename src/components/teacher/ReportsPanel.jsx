@@ -185,8 +185,8 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
         <option value="">All subjects</option>
         {subjects.map((subject) => <option key={subject.id} value={subject.name}>{subject.name}</option>)}
       </select>
-      <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className="eval-input h-10 px-3 text-sm" aria-label="Filter reports by group or subgroup">
-        <option value="">All groups and subgroups</option>
+      <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className="eval-input h-10 px-3 text-sm" aria-label="Filter reports by department, class, or subgroup">
+        <option value="">All departments and classes</option>
         {groups.map((group) => <option key={group.id} value={group.id}>{groupPath(group)}</option>)}
       </select>
       <input value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)} className="eval-input h-10 px-3 text-sm" placeholder="Search student name or email" aria-label="Filter reports by student" />

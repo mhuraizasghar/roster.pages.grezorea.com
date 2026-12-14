@@ -263,6 +263,7 @@ export default function LibraryPanel({
     }
     return chain;
   }, [folders, currentFolderId]);
+  const activeSubjectFolderId = [...breadcrumbs].reverse().find((folder) => folder.isSubject)?.id || breadcrumbs[0]?.id || '';
 
   const visibleFolders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -787,6 +788,7 @@ export default function LibraryPanel({
               triggerClassName="inline-flex items-center gap-1.5 h-8 py-1 px-3 text-xs font-medium rounded shrink-0 transition-colors cursor-pointer eval-btn-secondary"
               items={[
                 {label:'New quiz',icon:Plus,onSelect:handleCreateQuiz},
+                ...(onManageSubject ? [{label:'Written assignments & course materials',icon:FileText,onSelect:()=>onManageSubject(activeSubjectFolderId)}] : []),
                 {label:selectionMode?'Done selecting':'Select items',icon:CheckSquare,onSelect:()=>{if(selectionMode){setSelectionMode(false);setSelectedKeys(new Set());}else{setSelectionMode(true);}}},
                 {label:'Import quiz',icon:Upload,onSelect:()=>setImporting(true)},
                 {label:'Export quizzes (JSON)',icon:Download,onSelect:()=>exportQuizzes('json')},

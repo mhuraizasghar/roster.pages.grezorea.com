@@ -29,7 +29,7 @@ import {
 import { compressFileLossless, formatBytes } from '../../lib/fileCompression';
 import { useToast } from '../Toast';
 
-export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [], groups = [], initialFolderId = '' }) {
+export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [], groups = [], initialFolderId = '', section = 'tasks' }) {
   const { showToast } = useToast();
   const [classroom, setClassroom] = useState({ ready: true, enrollments: [], materials: [], tasks: [], submissions: [], subjectGroupLinks: {} });
   const [loading, setLoading] = useState(true);
@@ -539,12 +539,14 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
         )}
       </section>
 
-      {/* 2. Course Materials / Files */}
-      <section className="eval-card p-4 space-y-3">
-        <h3 className="text-sm font-semibold flex items-center gap-1.5">
-          <FilePlus2 className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
-          Course Materials &amp; Files
-        </h3>
+      {section === 'materials' && <section className="eval-card p-4 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold flex items-center gap-1.5">
+            <FilePlus2 className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
+            Course Materials &amp; Files
+          </h3>
+          <p className="mt-1 text-xs" style={{ color: 'var(--eval-muted)' }}>Upload and manage notes, slides, documents, and other files for this subject. Enrolled students can access these materials.</p>
+        </div>
 
         <form onSubmit={handleAddMaterial} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <input
@@ -626,14 +628,15 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
             ))}
           </div>
         )}
-      </section>
+      </section>}
 
       {/* 3. Task Assignments & Student Submissions */}
-      <section className="eval-card p-4 space-y-4">
+      {section === 'tasks' && <section className="eval-card p-4 space-y-4">
         <h3 className="text-sm font-semibold flex items-center gap-1.5">
           <ClipboardList className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
           Written Assignments &amp; Lab Tasks <span className="font-normal" style={{ color: 'var(--eval-muted)' }}>(separate from quizzes)</span>
         </h3>
+        <p className="-mt-2 text-xs" style={{ color: 'var(--eval-muted)' }}>Create work for this subject. Enrolled students are notified by email and can submit text, a link, or a file. Upload shared reference files under Course Materials.</p>
 
         <form onSubmit={handleCreateTask} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <select value={taskKind} onChange={(e) => setTaskKind(e.target.value)} className="eval-input h-10 text-sm rounded sm:col-span-3" aria-label="Work type">
@@ -678,7 +681,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
             type="url"
             value={taskAttachmentUrl}
             onChange={(e) => setTaskAttachmentUrl(e.target.value)}
-            placeholder="Reference attachment URL (optional)"
+            placeholder="Reference link (optional; upload files in Course Materials)"
             className="eval-input h-8 text-xs rounded sm:col-span-2"
           />
           <input
@@ -789,7 +792,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
             })}
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

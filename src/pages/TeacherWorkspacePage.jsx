@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   CalendarClock,
+  BookOpen,
+  ClipboardList,
   FolderTree,
   Menu,
   Radio,
@@ -32,7 +34,9 @@ const TABS = [
   { id: 'trash', label: 'Trash', icon: Trash2 },
   { id: 'roster', label: 'Students', icon: Users },
   { id: 'groups', label: 'Groups', icon: Users },
-  { id: 'assignments', label: 'Assignments', icon: CalendarClock },
+  { id: 'assignments', label: 'Quiz Assignments', icon: CalendarClock },
+  { id: 'courseTasks', label: 'Written Assignments', icon: ClipboardList },
+  { id: 'courseMaterials', label: 'Course Materials', icon: BookOpen },
   { id: 'rooms', label: 'Live Classrooms', icon: Radio },
   { id: 'reports', label: 'Results & Analytics', icon: BarChart3 },
 ];
@@ -105,6 +109,7 @@ export default function TeacherWorkspacePage() {
   const [teacherProfile, setTeacherProfile] = useState(() => readStoredTeacherProfile(user));
   const [savingProfile, setSavingProfile] = useState(false);
   const [assignmentMode, setAssignmentMode] = useState('quizzes');
+  const [classroomSection, setClassroomSection] = useState('tasks');
   const [subjectFolderId, setSubjectFolderId] = useState('');
 
   const [library, setLibrary] = useState({
@@ -319,7 +324,10 @@ export default function TeacherWorkspacePage() {
         <nav className="space-y-0.5" role="tablist" aria-label="Workspace sections">
           {TABS.map((tab) => {
             const Icon = tab.icon;
-            const active = activeTab === tab.id && !editingQuiz;
+            const isCourseSection = tab.id === 'courseTasks' || tab.id === 'courseMaterials';
+            const active = !editingQuiz && (isCourseSection
+              ? activeTab === 'assignments' && assignmentMode === 'classroom' && classroomSection === (tab.id === 'courseTasks' ? 'tasks' : 'materials')
+              : activeTab === tab.id && (tab.id !== 'assignments' || assignmentMode === 'quizzes'));
             const badge =
               tab.id === 'trash' && trashCount > 0
                 ? trashCount
@@ -335,7 +343,14 @@ export default function TeacherWorkspacePage() {
                 title={isCollapsed ? tab.label : undefined}
                 onClick={() => {
                   setEditingQuiz(null);
-                  setActiveTab(tab.id);
+                  if (tab.id === 'courseTasks' || tab.id === 'courseMaterials') {
+                    setAssignmentMode('classroom');
+                    setClassroomSection(tab.id === 'courseTasks' ? 'tasks' : 'materials');
+                    setActiveTab('assignments');
+                  } else {
+                    if (tab.id === 'assignments') setAssignmentMode('quizzes');
+                    setActiveTab(tab.id);
+                  }
                   setMobileSidebarOpen(false);
                 }}
                 className={`flex w-full items-center ${isCollapsed ? 'justify-center px-2' : 'justify-between px-2.5'} py-2 rounded-md text-xs transition-colors ${
@@ -435,7 +450,7 @@ export default function TeacherWorkspacePage() {
             aria-label="Open workspace menu"
           >
             <Menu className="h-4 w-4" />
-            <span>{TABS.find((t) => t.id === activeTab)?.label || (activeTab === 'profile' ? 'Teacher Profile' : 'Workspace')}</span>
+            <span>{TABS.find((t) => t.id === (activeTab === 'assignments' && assignmentMode === 'classroom' ? (classroomSection === 'materials' ? 'courseMaterials' : 'courseTasks') : activeTab))?.label || (activeTab === 'profile' ? 'Teacher Profile' : 'Workspace')}</span>
           </button>
           <div className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--eval-muted)' }}>
             <span>Rooms: <strong className="font-mono" style={{ color: 'var(--eval-ink)' }}>{activeRoomsCount}</strong></span>
@@ -485,6 +500,7 @@ export default function TeacherWorkspacePage() {
                   onManageSubject={(folderId) => {
                     setSubjectFolderId(folderId);
                     setAssignmentMode('classroom');
+                    setClassroomSection('tasks');
                     setActiveTab('assignments');
                   }}
                   view={activeTab}
@@ -524,13 +540,21 @@ export default function TeacherWorkspacePage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setAssignmentMode('classroom')}
+                      onClick={() => { setAssignmentMode('classroom'); setClassroomSection('tasks'); }}
                       className={`pb-2 border-b-2 transition-colors ${
-                        assignmentMode === 'classroom' ? 'font-semibold border-[var(--eval-accent)]' : 'border-transparent'
+                        assignmentMode === 'classroom' && classroomSection === 'tasks' ? 'font-semibold border-[var(--eval-accent)]' : 'border-transparent'
                       }`}
-                      style={{ color: assignmentMode === 'classroom' ? 'var(--eval-ink)' : 'var(--eval-muted)' }}
+                      style={{ color: assignmentMode === 'classroom' && classroomSection === 'tasks' ? 'var(--eval-ink)' : 'var(--eval-muted)' }}
                     >
-                      Subject Classrooms &amp; Tasks
+                      Written Assignments
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setAssignmentMode('classroom'); setClassroomSection('materials'); }}
+                      className={`pb-2 border-b-2 transition-colors ${assignmentMode === 'classroom' && classroomSection === 'materials' ? 'font-semibold border-[var(--eval-accent)]' : 'border-transparent'}`}
+                      style={{ color: assignmentMode === 'classroom' && classroomSection === 'materials' ? 'var(--eval-ink)' : 'var(--eval-muted)' }}
+                    >
+                      Course Materials
                     </button>
                   </div>
 
@@ -547,6 +571,7 @@ export default function TeacherWorkspacePage() {
                       rosterEntries={roster.entries}
                       groups={roster.groups}
                       initialFolderId={subjectFolderId}
+                      section={classroomSection}
                     />
                   )}
                 </div>
