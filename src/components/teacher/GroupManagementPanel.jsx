@@ -136,6 +136,9 @@ export default function GroupManagementPanel({
       `${entry.displayName || ''} ${entry.studentEmail || entry.email || ''}`.toLowerCase().includes(query)
     );
   }, [entries, memberSearch]);
+  const isSubgroupDialog = dialog === 'edit'
+    ? Boolean(groups.find((group) => group.id === editingId)?.parentId)
+    : Boolean(targetParentId);
 
   const createGroup = async (event) => {
     event.preventDefault();
@@ -683,7 +686,7 @@ export default function GroupManagementPanel({
         ) : (
           visibleGroups.map((group) => {
             const subgroupCount = groups.filter((g) => g.parentId === group.id).length;
-            const memberCount = entries.filter((entry) => entry.groupId === group.id).length;
+            const memberCount = entries.filter((entry) => getDescendantIds(group.id).has(entry.groupId)).length;
             const expanded = expandedGroups.has(group.id);
             const isDraggingThis = dragState?.id === group.id;
             const isTarget = dropTarget?.kind === 'group' && dropTarget.id === group.id;
@@ -781,7 +784,7 @@ export default function GroupManagementPanel({
                       {memberCount} students
                     </span>
                     <span className="eval-badge eval-badge-neutral text-[10px]">
-                      {group.parentId ? 'Subgroup' : 'Group'}
+                      {group.parentId ? 'Class / subgroup' : 'Department'}
                     </span>
                   </button>
 
@@ -887,10 +890,10 @@ export default function GroupManagementPanel({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 id="group-dialog-title" className="text-sm font-semibold">
-                  {dialog === 'edit' ? 'Edit group' : targetParentId ? 'Create subgroup' : 'Create group'}
+                  {dialog === 'edit' ? (isSubgroupDialog ? 'Edit class / subgroup' : 'Edit department') : isSubgroupDialog ? 'Create class / subgroup' : 'Create department'}
                 </h3>
                 <p className="mt-0.5 text-xs" style={{ color: 'var(--eval-muted)' }}>
-                  Organize students into groups and nested subgroups for assignments.
+                  Use departments for top-level groups and classes as subgroups inside each department.
                 </p>
               </div>
               <button
@@ -907,7 +910,7 @@ export default function GroupManagementPanel({
               </button>
             </div>
             <label className="block text-xs font-medium">
-              Group name
+              {isSubgroupDialog ? 'Class / subgroup name' : 'Department name'}
               <input
                 className="eval-input mt-1 w-full text-xs"
                 value={name}

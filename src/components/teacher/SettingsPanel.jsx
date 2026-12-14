@@ -54,6 +54,9 @@ export default function SettingsPanel({
   const { showToast } = useToast();
   const [section, setSection] = useState(highlightTransferId ? 'team' : 'account');
   const [profileId, setProfileId] = useState(null);
+  const [deleteEmail, setDeleteEmail] = useState('');
+  const [deletePhrase, setDeletePhrase] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [collaborators, setCollaborators] = useState([]);
   const [transfers, setTransfers] = useState([]);
   const [loadingTeam, setLoadingTeam] = useState(false);
@@ -424,6 +427,31 @@ export default function SettingsPanel({
     (t) => t.to_email?.toLowerCase() === myEmail && t.from_teacher_id !== profileId,
   );
 
+  const handleDeleteAccount = async (event) => {
+    event.preventDefault();
+    if (!isSupabaseConfigured || !supabase || deletingAccount) return;
+    setDeletingAccount(true);
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const accessToken = sessionData?.session?.access_token;
+      if (!accessToken) throw new Error('Please sign in again with Google before deleting your account.');
+      const response = await fetch('/api/account/delete', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: deleteEmail, confirmation: deletePhrase }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Account deletion failed.');
+      await supabase.auth.signOut({ scope: 'global' }).catch(() => {});
+      ['eval.session.token', 'roster.session.token', 'roster.auth.user', 'roster.teacher.profile.v1'].forEach((key) => localStorage.removeItem(key));
+      window.location.replace('/');
+    } catch (error) {
+      showToast(error.message || 'Could not delete your account.', 'error');
+      setDeletingAccount(false);
+    }
+  };
+
   return (
     <div className="space-y-4 max-w-4xl">
       {/* Compact Settings Sub-Navigation */}
@@ -538,6 +566,31 @@ export default function SettingsPanel({
               </button>
             </div>
           </form>
+
+          <section aria-labelledby="delete-account-title" className="rounded-xl border p-4 sm:p-5 space-y-3" style={{ borderColor: 'var(--status-fail)' }}>
+            <div>
+              <h3 id="delete-account-title" className="text-sm font-semibold" style={{ color: 'var(--status-fail)' }}>Delete account and data</h3>
+              <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--eval-muted)' }}>
+                Permanently removes your profile, students and groups, subjects, library folders and quizzes, coursework, submissions, reports, live classrooms, and stored course or submission files. This cannot be undone.
+              </p>
+            </div>
+            <form onSubmit={handleDeleteAccount} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs font-medium">
+                Confirm account email
+                <input type="email" autoComplete="email" value={deleteEmail} onChange={(e) => setDeleteEmail(e.target.value)} className="eval-input mt-1 w-full text-xs" placeholder={user?.email || 'you@example.com'} required />
+              </label>
+              <label className="text-xs font-medium">
+                Type DELETE MY ACCOUNT
+                <input value={deletePhrase} onChange={(e) => setDeletePhrase(e.target.value)} className="eval-input mt-1 w-full text-xs" placeholder="DELETE MY ACCOUNT" required />
+              </label>
+              <div className="sm:col-span-2 flex justify-end">
+                <button type="submit" disabled={deletingAccount || !isSupabaseConfigured || deleteEmail.trim().toLowerCase() !== myEmail || deletePhrase !== 'DELETE MY ACCOUNT'} className="eval-btn-primary h-9 px-4 text-xs disabled:opacity-50" style={{ backgroundColor: 'var(--status-fail)' }}>
+                  <Trash2 className="h-3.5 w-3.5" />{deletingAccount ? 'Deleting account…' : 'Permanently delete account'}
+                </button>
+              </div>
+              {!isSupabaseConfigured && <p className="sm:col-span-2 text-[11px]" style={{ color: 'var(--status-warn)' }}>Account deletion is unavailable because Supabase is not configured.</p>}
+            </form>
+          </section>
         </section>
       ) : (
         <div className="space-y-4">

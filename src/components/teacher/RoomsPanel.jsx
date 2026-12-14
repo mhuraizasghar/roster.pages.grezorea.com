@@ -7,6 +7,7 @@ import {
   Radio,
   SlidersHorizontal,
   Trophy,
+  Trash2,
   Users,
   Zap,
 } from 'lucide-react';
@@ -143,6 +144,17 @@ export default function RoomsPanel({
       showToast(`Copied room link for ${code}`);
     } catch {
       showToast(`Room code: ${code}`, 'info');
+    }
+  };
+
+  const deleteRoom = async (room) => {
+    if (!window.confirm(`Permanently delete live classroom ${room.code} and all its student responses and saved results? This cannot be undone.`)) return;
+    try {
+      await api.del(`/api/rooms/${encodeURIComponent(room.code)}`);
+      showToast(`Live classroom ${room.code} and its saved results were deleted.`, 'info');
+      await onRefresh?.();
+    } catch (error) {
+      showToast(error.message || 'Could not delete this live classroom.', 'error');
     }
   };
 
@@ -403,6 +415,9 @@ export default function RoomsPanel({
                   >
                     <Copy className="w-3.5 h-3.5" /> Share Link
                   </button>
+                  <button type="button" onClick={() => deleteRoom(room)} className="eval-btn-secondary text-xs py-1.5 px-2.5" title="Delete room and all results" aria-label={`Delete live classroom ${room.code}`}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             ))}
@@ -432,13 +447,18 @@ export default function RoomsPanel({
                     {room.endedAt ? new Date(room.endedAt).toLocaleString() : ''}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onViewReport?.({ type: 'room', id: room.id })}
-                  className="eval-btn-secondary text-xs py-1.5 px-3"
-                >
-                  View Report
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onViewReport?.({ type: 'room', id: room.id })}
+                    className="eval-btn-secondary text-xs py-1.5 px-3"
+                  >
+                    View Report
+                  </button>
+                  <button type="button" onClick={() => deleteRoom(room)} className="eval-btn-ghost h-8 px-2 text-xs" title="Delete room and saved report" aria-label={`Delete live classroom ${room.code}`}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

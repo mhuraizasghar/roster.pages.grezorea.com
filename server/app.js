@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import { createClient } from '@supabase/supabase-js';
+import { handleAccountDeletion } from '../functions/_lib/accountDeletion.js';
 import {
   createOtpEntry,
   createSessionToken,
@@ -157,7 +158,7 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
       settings: room.settings || {},
       questionsCount: visibleQuestions.length,
       questions: visibleQuestions,
-      participantsCount: (room.participants || []).length,
+      participantsCount: (room.participants || []).filter((p) => !p.leftAt).length,
       participants: isTeacherOwner
         ? room.participants
         : (room.participants || []).map((p) => ({
@@ -636,6 +637,28 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
     db.save();
 
     res.json({ ok: true });
+  });
+
+  app.post('/api/account/delete', async (req, res) => {
+    const request = new Request(`${req.protocol}://${req.get('host')}/api/account/delete`, {
+      method: 'POST',
+      headers: {
+        Authorization: req.headers.authorization || '',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(req.body || {}),
+    });
+    const response = await handleAccountDeletion({
+      request,
+      env: {
+        SUPABASE_URL: process.env.SUPABASE_URL,
+        VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL,
+        SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+        VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY,
+        SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+      },
+    });
+    res.status(response.status).json(await response.json().catch(() => ({})));
   });
 
   // =========================================================================
@@ -1647,6 +1670,9 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
 
     const now = new Date().toISOString();
     let participant = (room.participants || []).find((p) => p.studentId === req.user.id);
+    if (participant?.removedAt) {
+      return res.status(403).json({ error: 'The instructor removed you from this live classroom.' });
+    }
     if (!participant) {
       participant = {
         studentId: req.user.id,
@@ -1678,7 +1704,11 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
     if (!isTeacherOwner && !isAllowedStudent) {
       return res.status(403).json({ error: 'You do not have access to this room.' });
     }
-    res.json({ ok: true, room: buildRoomViewForUser(room, req.user) });
+    const roomView = buildRoomViewForUser(room, req.user);
+    if (!isTeacherOwner && (room.participants || []).some((participant) => participant.studentId === req.user.id && participant.removedAt)) {
+      roomView.removedFromRoom = true;
+    }
+    res.json({ ok: true, room: roomView });
   });
 
   app.post('/api/rooms/:code/navigate', requireAuth('teacher'), (req, res) => {
@@ -1718,7 +1748,7 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
       return res.status(403).json({ error: 'Access revoked: you are no longer on this teacher\'s roster.' });
     }
 
-    const participant = (room.participants || []).find((p) => p.studentId === req.user.id);
+    const participant = (room.participants || []).find((p) => p.studentId === req.user.id && !p.leftAt && !p.removedAt);
     if (!participant) return res.status(403).json({ error: 'Join the room before submitting answers.' });
 
     const questions = getRoomQuestions(room);
@@ -1843,6 +1873,31 @@ export function createRosterApp(db, { broadcastRoom = () => {}, mailer = null } 
     }
 
     res.json({ ok: true, room: buildRoomViewForUser(room, req.user) });
+  });
+
+  app.delete('/api/rooms/:code/participants/:participantId', requireAuth('teacher'), (req, res) => {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const room = db.state.rooms.find((r) => r.code === code && r.teacherId === req.user.id);
+    if (!room) return res.status(404).json({ error: 'Live room not found.' });
+    if (room.status === 'ended') return res.status(409).json({ error: 'This live room has ended.' });
+    const participant = (room.participants || []).find((p) => String(p.studentId) === String(req.params.participantId));
+    if (!participant) return res.status(404).json({ error: 'Student is not in this live room.' });
+    participant.leftAt = participant.leftAt || new Date().toISOString();
+    participant.removedAt = participant.removedAt || participant.leftAt;
+    db.save();
+    broadcastRoom(code, 'room:update');
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/rooms/:code', requireAuth('teacher'), (req, res) => {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const room = db.state.rooms.find((r) => r.code === code && r.teacherId === req.user.id);
+    if (!room) return res.status(404).json({ error: 'Live room not found.' });
+    db.state.rooms = db.state.rooms.filter((r) => r.id !== room.id);
+    db.state.attempts = db.state.attempts.filter((attempt) => attempt.roomId !== room.id);
+    db.save();
+    broadcastRoom(code, 'room:deleted');
+    res.json({ ok: true });
   });
 
   // =========================================================================

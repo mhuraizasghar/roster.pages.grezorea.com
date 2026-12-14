@@ -16,6 +16,7 @@ import {
   Square,
   Trophy,
   Users,
+  UserMinus,
   Wifi,
   X,
 } from 'lucide-react';
@@ -57,6 +58,10 @@ export default function LiveRoomHostPage() {
       onEnded: (nextRoom) => {
         setRoom(nextRoom);
         showToast('Live room session ended and results recorded.', 'info');
+      },
+      onUnavailable: () => {
+        setRoom(null);
+        showToast('This live classroom was deleted.', 'info');
       },
       onStatusChange: (status) => { socketStatusRef.current = status; setWsStatus(status); },
     });
@@ -117,6 +122,18 @@ export default function LiveRoomHostPage() {
       showToast('Copied student join link.');
     } catch {
       showToast(`Room code: ${code}`, 'info');
+    }
+  };
+
+  const removeParticipant = async (participant) => {
+    if (!window.confirm(`Remove ${participant.displayName} from this live classroom? They will be disconnected and cannot rejoin this room.`)) return;
+    try {
+      await api.del(`/api/rooms/${encodeURIComponent(code)}/participants/${encodeURIComponent(participant.id || participant.studentId)}`);
+      const result = await api.get(`/api/rooms/${encodeURIComponent(code)}/state`);
+      setRoom(result.room);
+      showToast(`${participant.displayName} was removed from the live classroom.`, 'info');
+    } catch (error) {
+      showToast(error.message || 'Could not remove this participant.', 'error');
     }
   };
 
@@ -457,15 +474,10 @@ export default function LiveRoomHostPage() {
                   const answeredCurrent =
                     currentQ && Boolean(room.responses?.[p.studentId]?.[currentQ.id]);
                   return (
-                    <span
-                      key={p.studentId}
-                      className={answeredCurrent ? 'eval-badge eval-badge-pass' : 'eval-badge eval-badge-neutral'}
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ backgroundColor: answeredCurrent ? 'var(--status-pass)' : 'var(--dusty-taupe)' }}
-                      />
-                      {p.displayName}
+                    <span key={p.studentId} className={`inline-flex items-center gap-1.5 ${answeredCurrent ? 'eval-badge eval-badge-pass' : 'eval-badge eval-badge-neutral'}`}>
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: answeredCurrent ? 'var(--status-pass)' : 'var(--dusty-taupe)' }} />
+                      <span className="max-w-36 truncate">{p.displayName}</span>
+                      {room.status !== 'ended' && <button type="button" onClick={() => removeParticipant(p)} className="inline-flex items-center justify-center rounded-full p-0.5 hover:bg-[var(--eval-surface-muted)]" aria-label={`Remove ${p.displayName}`} title={`Remove ${p.displayName}`}><UserMinus className="h-3 w-3" /></button>}
                     </span>
                   );
                 })}

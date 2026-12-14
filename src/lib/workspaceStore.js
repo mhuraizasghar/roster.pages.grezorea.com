@@ -188,11 +188,21 @@ function normalizeStoredRoom(row, questions = [], participants = [], host = fals
         : { response: rawEntry, isCorrect: null, awardedPoints: 0 };
       const hasKey = q && (q.correctAnswer !== undefined && q.correctAnswer !== null || (q.acceptedAnswers && q.acceptedAnswers.length > 0));
       const canGrade = hasKey && (host || row.status === 'ended' || (row.revealed_current && qIndex === Number(row.current_index || 0)));
+      const hasImmediateFeedback = !host && Boolean(row.settings?.showFeedbackImmediately) && base.isCorrect !== null && base.isCorrect !== undefined;
       if (canGrade) {
         const graded = gradeLiveQuestionResponse(q, base.response);
         base.isCorrect = graded.isCorrect;
-        base.awardedPoints = graded.awardedPoints;
-        computedScore += graded.awardedPoints;
+        let awardedPoints = graded.awardedPoints;
+        if (graded.isCorrect && q.type === 'challenge') {
+          const limit = Math.max(5, Number(q.timeLimitSec || 20));
+          const elapsed = base.elapsedSec == null ? limit : Math.max(0, Math.min(limit, Number(base.elapsedSec)));
+          awardedPoints = Number(q.points || 1) + Math.round(Number(q.points || 1) * 0.5 * Math.max(0, (limit - elapsed) / limit));
+        }
+        base.awardedPoints = awardedPoints;
+        computedScore += awardedPoints;
+      } else if (!host && !hasImmediateFeedback) {
+        base.isCorrect = null;
+        base.awardedPoints = 0;
       }
       participantResponses[qId] = base;
     }
@@ -215,7 +225,7 @@ function normalizeStoredRoom(row, questions = [], participants = [], host = fals
     questionsCount: questions.length, questions, participants: mappedParticipants,
     participantsCount: Number(row.participant_count ?? mappedParticipants.length), responses: keyedResponses, distributions,
     myResponses: keyedResponses[participantId] || {}, settings: row.settings || {},
-    createdAt: row.created_at, updatedAt: row.updated_at,
+    createdAt: row.created_at, updatedAt: row.updated_at, questionStartedAt: row.question_started_at || null,
     teacherName: 'Instructor', leaderboard: sortedLeaderboard,
   };
   if (!host && row.status !== 'ended' && !row.revealed_current) {
@@ -241,16 +251,50 @@ async function loadSupabaseRoom(code, participantId = '') {
     }
   }
   let participants = [];
+  let ownParticipantId = participantId;
   if (host) {
     const { data, error: participantError } = await supabase.from('roster_live_participants').select('*').eq('room_code', row.code).order('joined_at');
     if (participantError) throw participantError;
     participants = data || [];
+  } else if (cachedRole === 'student') {
+    let profile = null;
+    try { profile = await getCurrentProfile(); } catch (profileError) {
+      if (!participantId) throw profileError;
+    }
+    if (profile) {
+      const { data, error: participantError } = await supabase.from('roster_live_participants')
+        .select('*').eq('room_code', row.code).eq('student_id', profile.id).order('joined_at', { ascending: false }).limit(1).maybeSingle();
+      if (participantError) throw participantError;
+      if (data?.removed_at) {
+        const room = normalizeStoredRoom(row, questions, [], false, data.id);
+        room.removedFromRoom = true;
+        return { room, host };
+      }
+      if (data) {
+        participants = [data];
+        ownParticipantId = data.id;
+      }
+    } else if (participantId) {
+      const { data, error: participantError } = await supabase.rpc('roster_get_my_live_participant', { p_code: row.code, p_participant: participantId });
+      if (participantError) throw participantError;
+      if (data?.removed) {
+        const room = normalizeStoredRoom(row, questions, [], false, participantId);
+        room.removedFromRoom = true;
+        return { room, host };
+      }
+      if (data) participants = [data];
+    }
   } else if (participantId) {
     const { data, error: participantError } = await supabase.rpc('roster_get_my_live_participant', { p_code: row.code, p_participant: participantId });
     if (participantError) throw participantError;
+    if (data?.removed) {
+      const room = normalizeStoredRoom(row, questions, [], false, participantId);
+      room.removedFromRoom = true;
+      return { room, host };
+    }
     if (data) participants = [data];
   }
-  return { room: normalizeStoredRoom(row, questions, participants || [], host, participantId), host };
+  return { room: normalizeStoredRoom(row, questions, participants || [], host, ownParticipantId), host };
 }
 
 function buildLiveRoomReport(room) {
@@ -272,7 +316,9 @@ function buildLiveRoomReport(room) {
           isCorrect = JSON.stringify([...(Array.isArray(response) ? response : [response])].sort()) === JSON.stringify([...(Array.isArray(question.correctAnswer) ? question.correctAnswer : [question.correctAnswer])].sort());
         } else isCorrect = response === question.correctAnswer || Number(response) === Number(question.correctAnswer);
       }
-      const awardedPoints = isCorrect ? points : 0;
+      const awardedPoints = isCorrect
+        ? (Number.isFinite(Number(saved?.awardedPoints)) ? Number(saved.awardedPoints) : points)
+        : 0;
       score += awardedPoints;
       return { id: `ans_${participant.id}_${question.id}`, questionId: question.id, response, isCorrect, awardedPoints, gradedBy: 'auto' };
     });
@@ -314,6 +360,19 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       if (error) throw error;
       const rooms = (rows || []).map((row) => normalizeStoredRoom(row, row.questions || [], [], true));
       return { rooms };
+    }
+
+    const roomDeleteMatch = path.match(/^\/api\/rooms\/([^/]+)$/);
+    if (method === 'DELETE' && roomDeleteMatch) {
+      const teacherId = await getTeacherProfileId();
+      if (!teacherId) throw new Error('Sign in as the room owner to delete this live classroom.');
+      const code = decodeURIComponent(roomDeleteMatch[1]).toUpperCase();
+      const { error: reportError } = await supabase.from('roster_live_reports').delete().eq('teacher_id', teacherId).eq('room_code', code);
+      if (reportError) throw reportError;
+      const { data, error } = await supabase.from('roster_live_rooms').delete().eq('teacher_id', teacherId).eq('code', code).select('code').maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('Live classroom not found or you do not own it.');
+      return { ok: true };
     }
 
     if (method === 'POST' && path === '/api/rooms') {
@@ -365,20 +424,31 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       return { room: result.room };
     }
 
+    const participantDeleteMatch = path.match(/^\/api\/rooms\/([^/]+)\/participants\/([^/]+)$/);
+    if (method === 'DELETE' && participantDeleteMatch) {
+      const code = decodeURIComponent(participantDeleteMatch[1]).toUpperCase();
+      const participantId = decodeURIComponent(participantDeleteMatch[2]);
+      const { error } = await supabase.rpc('roster_teacher_remove_live_participant', { p_code: code, p_participant: participantId });
+      if (error) throw error;
+      return { ok: true };
+    }
+
     const actionMatch = path.match(/^\/api\/rooms\/([^/]+)\/(navigate|reveal|end|answer)$/);
     if (method === 'POST' && actionMatch) {
       const code = decodeURIComponent(actionMatch[1]).toUpperCase();
       const action = actionMatch[2];
       let result;
+      let immediateFeedback = null;
       if (action === 'answer') {
         const participantId = localStorage.getItem(`roster.room.participant.${code}`);
         if (!participantId) throw new Error('Join this room before submitting an answer.');
-        const { error } = await supabase.rpc('roster_submit_live_answer', { p_code: code, p_participant: participantId, p_question: Number(body.questionIndex), p_response: body.response });
+        const { data: answerResult, error } = await supabase.rpc('roster_submit_live_answer', { p_code: code, p_participant: participantId, p_question: Number(body.questionIndex), p_response: body.response });
         if (error) throw error;
+        immediateFeedback = answerResult?.feedback || null;
       } else {
         const teacherId = await getTeacherProfileId();
         if (!teacherId) throw new Error('Only the room owner can control this session.');
-        const update = action === 'navigate' ? { current_index: Math.max(0, Number(body.questionIndex) || 0), status: 'active' }
+        const update = action === 'navigate' ? { current_index: Math.max(0, Number(body.questionIndex) || 0), status: 'active', question_started_at: iso() }
           : action === 'reveal' ? { revealed_current: Boolean(body.revealed) }
             : { status: 'ended' };
         const { error } = await supabase.from('roster_live_rooms').update({ ...update, updated_at: iso() }).eq('code', code).eq('teacher_id', teacherId);
@@ -395,7 +465,7 @@ export async function workspaceRequest(method, path, rawBody = {}) {
         }
       }
       result = await loadSupabaseRoom(code, localStorage.getItem(`roster.room.participant.${code}`) || '');
-      return { room: result.room, feedback: null };
+      return { room: result.room, feedback: immediateFeedback };
     }
 
     const leaveMatch = path.match(/^\/api\/rooms\/([^/]+)\/leave$/);
@@ -405,11 +475,9 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       if (!participantId) throw new Error('Your participant session was not found.');
       const { error } = await supabase.rpc('roster_leave_live_room', { p_code: code, p_participant: participantId });
       if (error && isMissingRpcSignature(error)) {
-        localStorage.removeItem(`roster.room.participant.${code}`);
         return { ok: true, attendanceUpdated: false };
       }
       if (error) throw error;
-      localStorage.removeItem(`roster.room.participant.${code}`);
       return { ok: true, attendanceUpdated: true };
     }
   }

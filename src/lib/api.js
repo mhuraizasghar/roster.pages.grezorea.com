@@ -78,7 +78,7 @@ export const api = {
 };
 
 /** Subscribe to room and participant changes through Supabase Realtime. */
-export function connectRoomSocket(roomCode, { onUpdate, onEnded, onStatusChange }) {
+export function connectRoomSocket(roomCode, { onUpdate, onEnded, onUnavailable, onStatusChange }) {
   if (!isSupabaseConfigured || !supabase) {
     onStatusChange?.('reconnecting');
     return () => {};
@@ -93,7 +93,10 @@ export function connectRoomSocket(roomCode, { onUpdate, onEnded, onStatusChange 
       const result = await workspaceRequest('GET', `/api/rooms/${encodeURIComponent(code)}/state`);
       onUpdate?.(result.room);
       if (result.room.status === 'ended') onEnded?.(result.room);
-    } catch { /* A transient update is recovered by the page's polling fallback. */ }
+    } catch (error) {
+      if (/room not found|room no longer exists/i.test(String(error?.message || ''))) onUnavailable?.();
+      // Other transient failures are recovered by the page's polling fallback.
+    }
     finally { refreshing = false; }
   };
   onStatusChange?.('connecting');

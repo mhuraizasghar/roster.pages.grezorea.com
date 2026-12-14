@@ -99,6 +99,14 @@ export default function LiveRoomStudentPage() {
       }
       try {
         localStorage.setItem('roster.live.studentName', joinName);
+        const savedParticipantId = localStorage.getItem(`roster.room.participant.${code}`);
+        if (savedParticipantId || user?.role === 'student') {
+          const previous = await api.get(`/api/rooms/${encodeURIComponent(code)}/state`).catch(() => null);
+          if (previous?.room?.status === 'ended' || previous?.room?.removedFromRoom) {
+            setRoom(previous.room);
+            return;
+          }
+        }
         const res = await api.post(`/api/rooms/${encodeURIComponent(code)}/join`, { studentName: joinName });
         setRoom(res.room);
         cleanupSocket = connectRoomSocket(code, {
@@ -106,6 +114,11 @@ export default function LiveRoomStudentPage() {
           onEnded: (nextRoom) => {
             setRoom(nextRoom);
             showToast('The teacher ended this live session.', 'info');
+          },
+          onUnavailable: () => {
+            setJoinError('The instructor deleted this live classroom.');
+            setRoom(null);
+            setJoinRequested(false);
           },
           onStatusChange: (st) => setWsStatus(st),
         });
@@ -120,7 +133,7 @@ export default function LiveRoomStudentPage() {
     return () => {
       cleanupSocket();
     };
-  }, [code, showToast, syncState, studentName, user?.displayName, joinRequested]);
+  }, [code, showToast, syncState, studentName, user?.displayName, user?.role, joinRequested]);
 
   useEffect(() => {
     if (!joinRequested || !room || wsStatus === 'connected') return undefined;
@@ -230,6 +243,20 @@ export default function LiveRoomStudentPage() {
       }
       showToast('Answer submitted!');
     } catch (err) {
+      if (/removed|not registered/i.test(String(err.message || ''))) {
+        setRoom((current) => current ? { ...current, removedFromRoom: true } : current);
+        return;
+      }
+      if (/room is not active/i.test(String(err.message || ''))) {
+        await syncState();
+        return;
+      }
+      if (/room not found/i.test(String(err.message || ''))) {
+        setJoinError('The instructor deleted this live classroom.');
+        setRoom(null);
+        setJoinRequested(false);
+        return;
+      }
       showToast(err.message, 'error');
     } finally {
       setSubmitting(false);
@@ -306,6 +333,19 @@ export default function LiveRoomStudentPage() {
   const myParticipant = (room.participants || []).find((p) => p.id === savedParticipantId || (user?.email && String(p.studentEmail || '').toLowerCase() === user.email.toLowerCase()));
   const mySaved = currentQ ? myResponses[currentQ.id] : null;
   const myFeedback = currentQ ? feedbackMap[currentQ.id] : null;
+
+  if (room.removedFromRoom) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-14">
+        <div className="eval-card p-6 text-center space-y-3">
+          <AlertCircle className="w-8 h-8 mx-auto" style={{ color: 'var(--status-fail)' }} />
+          <h1 className="text-lg font-semibold">You were removed from this live classroom</h1>
+          <p className="text-xs" style={{ color: 'var(--eval-muted)' }}>You can no longer answer or rejoin this session. Contact your instructor if you think this was a mistake.</p>
+          <Link to={user?.role === 'student' ? '/student' : '/'} className="eval-btn-secondary text-xs inline-flex"><ArrowLeft className="w-3.5 h-3.5" /> Leave classroom</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4 sm:py-5 space-y-4">
@@ -498,9 +538,11 @@ export default function LiveRoomStudentPage() {
 
                   const revealedCorrect =
                     room.revealedCurrent &&
-                    (Array.isArray(currentQ.correctAnswer)
-                      ? currentQ.correctAnswer.includes(idx)
-                      : Number(currentQ.correctAnswer) === idx);
+                    (questionKind(currentQ) === 'tf'
+                      ? (idx === 0 && currentQ.correctAnswer === true) || (idx === 1 && currentQ.correctAnswer === false)
+                      : Array.isArray(currentQ.correctAnswer)
+                        ? currentQ.correctAnswer.includes(idx)
+                        : Number(currentQ.correctAnswer) === idx);
 
                   return (
                     <button
@@ -592,7 +634,7 @@ export default function LiveRoomStudentPage() {
         };
         const maxScore = (room.questions || []).reduce((sum, q) => sum + Number(q.points || 1), 0);
         const computedEarned = (room.questions || []).reduce((sum, q) => sum + Number(myResponses[q.id]?.awardedPoints || 0), 0);
-        const finalScore = Number(myParticipant?.totalScore || 0) || computedEarned;
+        const finalScore = myParticipant ? Number(myParticipant.totalScore ?? 0) : computedEarned;
         const percent = maxScore ? Math.round((finalScore / maxScore) * 100) : 0;
 
         return (
@@ -621,6 +663,22 @@ export default function LiveRoomStudentPage() {
                   const correctDisplay = q.type === 'short_answer'
                     ? (q.acceptedAnswers?.length ? q.acceptedAnswers.join(' / ') : formatAnswer(q, q.correctAnswer))
                     : formatAnswer(q, q.correctAnswer);
+                  const selectedOptions = !answered
+                    ? []
+                    : questionKind(q) === 'tf'
+                    ? [mine?.response === true || mine?.response === 'true' ? 0 : 1]
+                    : Array.isArray(mine?.response)
+                    ? mine.response.map(Number)
+                    : mine?.response !== undefined && mine?.response !== null && mine?.response !== ''
+                      ? [Number(mine.response)]
+                      : [];
+                  const correctOptions = questionKind(q) === 'tf'
+                    ? [q.correctAnswer === true || q.correctAnswer === 'true' ? 0 : 1]
+                    : Array.isArray(q.correctAnswer)
+                    ? q.correctAnswer.map(Number)
+                    : q.correctAnswer !== undefined && q.correctAnswer !== null
+                      ? [Number(q.correctAnswer)]
+                      : [];
                   return (
                     <div key={q.id} className="p-4 rounded-lg border space-y-2 text-xs" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}>
                       <div className="flex items-start justify-between gap-2">
@@ -653,6 +711,25 @@ export default function LiveRoomStudentPage() {
                           </span>
                         )}
                       </div>
+                      {(q.options || []).length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          {q.options.map((option, optionIndex) => {
+                            const selected = selectedOptions.includes(optionIndex);
+                            const correct = correctOptions.includes(optionIndex);
+                            return (
+                              <div key={optionIndex} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5" style={{
+                                borderColor: correct ? 'var(--status-pass)' : selected ? 'var(--status-fail)' : 'var(--eval-border)',
+                                backgroundColor: correct ? 'var(--status-pass-soft)' : selected ? 'var(--status-fail-soft)' : 'var(--eval-bg)',
+                              }}>
+                                <span className="font-mono text-[10px]" style={{ color: 'var(--eval-muted)' }}>{String.fromCharCode(65 + optionIndex)}.</span>
+                                <span className="flex-1">{option}</span>
+                                {selected && <strong className="text-[10px]" style={{ color: mine?.isCorrect ? 'var(--status-pass)' : 'var(--status-fail)' }}>Your choice</strong>}
+                                {correct && <strong className="text-[10px]" style={{ color: 'var(--status-pass)' }}>Correct</strong>}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                       {q.explanation && (
                         <p className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{q.explanation}</p>
                       )}

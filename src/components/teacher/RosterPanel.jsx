@@ -27,6 +27,26 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
   const [opProgress, setOpProgress] = useState(null);
   const { showToast } = useToast();
 
+  const getGroupPathById = (groupId) => {
+    const byId = new Map(groups.map((group) => [group.id, group]));
+    const parts = [];
+    const seen = new Set();
+    let current = byId.get(groupId);
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      parts.unshift(current.name);
+      current = byId.get(current.parentId);
+    }
+    return parts.join(' / ');
+  };
+  const resolveGroupId = (path) => {
+    const normalized = String(path || '').trim().toLowerCase();
+    if (!normalized) return '';
+    return groups.find((group) => getGroupPathById(group.id).toLowerCase() === normalized)?.id
+      || groups.find((group) => String(group.name || '').trim().toLowerCase() === normalized)?.id
+      || '';
+  };
+
   const parseCsvRows = (text) => {
     const rows = []; let row = []; let value = ''; let quoted = false;
     for (let i = 0; i < text.length; i += 1) {
@@ -69,19 +89,22 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
         const parsed = JSON.parse(cleanText);
         entries = Array.isArray(parsed) ? parsed : parsed.students;
         if (!Array.isArray(entries)) throw new Error('JSON must be a student array or contain a students array.');
-        entries = entries.map((student) => ({ email: student.email || student.studentEmail || '', displayName: student.name || student.displayName || '', groupName: student.group || student.groupName || '', groupId: student.groupId || bulkGroupId || null }));
+        entries = entries.map((student) => {
+          const groupName = student.group || student.groupName || [student.department, student.class || student.subgroup].filter(Boolean).join(' / ');
+          return { email: student.email || student.studentEmail || '', displayName: student.name || student.displayName || '', groupName, groupId: student.groupId || resolveGroupId(groupName) || bulkGroupId || null };
+        });
       } else {
         const rows = parseCsvRows(cleanText);
         const first = rows[0]?.map((cell) => cell.trim().toLowerCase());
-        const hasHeader = first?.some((cell) => ['email', 'studentemail', 'name', 'displayname', 'group', 'groupname'].includes(cell));
+        const hasHeader = first?.some((cell) => ['email', 'studentemail', 'name', 'displayname', 'group', 'groupname', 'department', 'class', 'subgroup'].includes(cell));
         const header = hasHeader ? first : ['email', 'name', 'group'];
         entries = rows.slice(hasHeader ? 1 : 0).map((parts) => {
           const row = Object.fromEntries(header.map((key, index) => [key, parts[index]?.trim() || '']));
         return {
             email: row.email || row.studentemail || '',
             displayName: row.name || row.displayname || '',
-            groupId: row.groupid || bulkGroupId || null,
-            groupName: row.group || row.groupname || '',
+            groupId: row.groupid || resolveGroupId(row.group || row.groupname || [row.department, row.class || row.subgroup].filter(Boolean).join(' / ')) || bulkGroupId || null,
+            groupName: row.group || row.groupname || [row.department, row.class || row.subgroup].filter(Boolean).join(' / '),
         };
       });
       }
@@ -216,11 +239,45 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
     } finally { setResendingId(''); }
   };
 
-  const groupMap = new Map(groups.map((g) => [g.id, g.name]));
+  const groupMap = new Map(groups.map((g) => [g.id, g]));
+  const groupPath = (groupId) => {
+    const parts = [];
+    const seen = new Set();
+    let current = groupMap.get(groupId);
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      parts.unshift(current.name);
+      current = groupMap.get(current.parentId);
+    }
+    return parts.join(' / ');
+  };
+  const groupSelection = (groupId) => {
+    const chain = [];
+    const seen = new Set();
+    let current = groupMap.get(groupId);
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      chain.unshift(current);
+      current = groupMap.get(current.parentId);
+    }
+    return { departmentId: chain[0]?.id || '', classId: chain.length > 1 ? chain.at(-1).id : '', classPath: chain.slice(1).map((item) => item.name).join(' / ') };
+  };
+  const groupDescendants = (rootId) => {
+    const ids = new Set([rootId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      groups.forEach((group) => {
+        if (ids.has(group.parentId) && !ids.has(group.id)) { ids.add(group.id); changed = true; }
+      });
+    }
+    return ids;
+  };
+  const rootGroups = groups.filter((group) => !group.parentId);
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return entries.filter((e) => {
-      if (filterGroup && e.groupId !== filterGroup) return false;
+      if (filterGroup && !groupDescendants(filterGroup).has(e.groupId)) return false;
       if (filterStatus !== 'all' && e.status !== filterStatus) return false;
       if (q) {
         const matchEmail = (e.studentEmail || e.email || '').toLowerCase().includes(q);
@@ -229,17 +286,18 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
       }
       return true;
     });
-  }, [entries, filterGroup, filterStatus, searchQuery]);
+  }, [entries, filterGroup, filterStatus, searchQuery, groups]);
 
   const handleExportRosterCsv = () => {
     const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = [
-      ['email', 'name', 'group', 'status'].join(','),
+      ['email', 'name', 'department', 'class', 'status'].join(','),
       ...filtered.map((e) =>
         [
           escape(e.studentEmail || e.email || ''),
           escape(e.displayName || ''),
-          escape(e.groupId ? (groupMap.get(e.groupId) || '') : ''),
+          escape(groupSelection(e.groupId).departmentId ? groupPath(groupSelection(e.groupId).departmentId) : ''),
+          escape(groupSelection(e.groupId).classPath),
           escape(e.status),
         ].join(',')
       ),
@@ -260,20 +318,20 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
     <div className="space-y-4">
       <ProgressOverlay progress={opProgress} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-sm font-semibold">Students</h2><p className="text-xs" style={{color:'var(--eval-muted)'}}>Manage roster access and group membership. Invited students become active after verifying their account.</p></div>
+        <div><h2 className="text-sm font-semibold">Students</h2><p className="text-xs" style={{color:'var(--eval-muted)'}}>Manage roster access and assign students to a department and class. Invited students become active after verifying their account.</p></div>
         <div className="flex gap-2"><button type="button" onClick={()=>setStudentDialog('single')} className="eval-btn-secondary py-2 text-xs"><UserPlus className="h-3.5 w-3.5"/>Add student</button><button type="button" onClick={()=>setStudentDialog('bulk')} className="eval-btn-primary py-2 text-xs"><Upload className="h-3.5 w-3.5"/>Import students</button></div>
       </div>
 
       {studentDialog && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e)=>{if(e.target===e.currentTarget)setStudentDialog('')}}><div className="w-full max-w-xl rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg" style={{borderColor:'var(--eval-border-strong)'}} role="dialog" aria-modal="true"><div className="mb-4 flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold">{studentDialog==='single'?'Add a student':'Import students'}</h3><p className="mt-0.5 text-xs" style={{color:'var(--eval-muted)'}}>{studentDialog==='single'?'Invite one student to your roster.':'Upload or paste a CSV or JSON student list.'}</p></div><button type="button" onClick={()=>setStudentDialog('')} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md">×</button></div>
       {studentDialog==='single' ? <form onSubmit={handleAddSingle} className="space-y-3">
           <label className="block text-xs">Student email<input type="email" className="eval-input mt-1 text-xs" value={singleEmail} onChange={e=>setSingleEmail(e.target.value)} placeholder="student@university.edu" required/></label>
-          <div className="grid gap-2 sm:grid-cols-2"><label className="block text-xs">Display name <span style={{color:'var(--eval-muted)'}}>(optional)</span><input className="eval-input mt-1 text-xs" value={singleName} onChange={e=>setSingleName(e.target.value)} placeholder="Student name"/></label><label className="block text-xs">Group<select className="eval-input mt-1 text-xs" value={singleGroupId} onChange={e=>setSingleGroupId(e.target.value)}><option value="">No group</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label></div>
+          <div className="grid gap-2 sm:grid-cols-2"><label className="block text-xs">Display name <span style={{color:'var(--eval-muted)'}}>(optional)</span><input className="eval-input mt-1 text-xs" value={singleName} onChange={e=>setSingleName(e.target.value)} placeholder="Student name"/></label><label className="block text-xs">Department / class<select className="eval-input mt-1 text-xs" value={singleGroupId} onChange={e=>setSingleGroupId(e.target.value)}><option value="">No group</option>{groups.map(g=><option key={g.id} value={g.id}>{groupPath(g.id)}</option>)}</select></label></div>
           <div className="flex justify-end gap-2"><button type="button" onClick={()=>setStudentDialog('')} className="eval-btn-secondary text-xs">Cancel</button><button type="submit" className="eval-btn-primary text-xs">Add to roster</button></div>
         </form> : <form onSubmit={handleBulkImport} className="space-y-3">
           <div className="flex flex-wrap items-center gap-3 text-xs"><label className="eval-btn-secondary cursor-pointer py-2 text-xs"><Upload className="h-3.5 w-3.5"/>Choose CSV / JSON<input type="file" accept=".csv,.txt,.json,text/csv,application/json" className="sr-only" onChange={handleCsvUpload}/></label><a className="underline" href="/templates/roster-import-sample.csv" download>CSV sample</a><a className="underline" href="/templates/roster-import-sample.json" download>JSON sample</a><a className="underline" href="/templates/roster-import-format.md" download>Format guide</a></div>
-          <p className="text-xs" style={{color:'var(--eval-muted)'}}>Use columns <code>email,name,group</code>. You can paste rows or upload a file. Students are invited and become active after verification.</p>
-          <textarea rows={7} className="eval-input w-full font-mono text-xs" value={bulkText} onChange={e=>setBulkText(e.target.value)} placeholder={'email,name,group\naisha@uni.edu,Aisha Tariq,CS-101'} />
-          <div className="flex flex-wrap items-center justify-between gap-2"><select className="eval-input text-xs" value={bulkGroupId} onChange={e=>setBulkGroupId(e.target.value)}><option value="">Default group: None</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select><div className="flex gap-2"><button type="button" onClick={()=>setStudentDialog('')} className="eval-btn-secondary text-xs">Cancel</button><button type="submit" className="eval-btn-primary text-xs">Import roster</button></div></div>
+          <p className="text-xs" style={{color:'var(--eval-muted)'}}>Use columns <code>email,name,department,class</code> (or the older <code>email,name,group</code> format). Students are invited and become active after verification.</p>
+          <textarea rows={7} className="eval-input w-full font-mono text-xs" value={bulkText} onChange={e=>setBulkText(e.target.value)} placeholder={'email,name,department,class\naisha@uni.edu,Aisha Tariq,BSCS,Section A'} />
+          <div className="flex flex-wrap items-center justify-between gap-2"><select className="eval-input text-xs" value={bulkGroupId} onChange={e=>setBulkGroupId(e.target.value)}><option value="">Default department / class: None</option>{groups.map(g=><option key={g.id} value={g.id}>{groupPath(g.id)}</option>)}</select><div className="flex gap-2"><button type="button" onClick={()=>setStudentDialog('')} className="eval-btn-secondary text-xs">Cancel</button><button type="submit" className="eval-btn-primary text-xs">Import roster</button></div></div>
           {importReport && <p className="text-xs">{importReport.importedCount} imported · {importReport.duplicateCount} duplicates skipped · {importReport.invalidCount} invalid</p>}
         </form>}
       </div></div>}
@@ -299,8 +357,8 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
               onChange={(e) => setFilterGroup(e.target.value)}
               aria-label="Filter roster by group"
             >
-              <option value="">All groups</option>
-              {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+              <option value="">All departments / classes</option>
+              {groups.map((group) => <option key={group.id} value={group.id}>{groupPath(group.id)}</option>)}
             </select>
             <div className="inline-flex items-center p-0.5 rounded-lg border text-[11px]" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)' }}>
                 {['all', 'active', 'pending'].map((st) => (
@@ -333,7 +391,8 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
               <tr className="border-b" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)', color: 'var(--eval-muted)' }}>
                 <th className="py-2.5 px-4 font-semibold">Student Email</th>
                 <th className="py-2.5 px-4 font-semibold">Display Name</th>
-                <th className="py-2.5 px-4 font-semibold">Group</th>
+                <th className="py-2.5 px-4 font-semibold">Department</th>
+                <th className="py-2.5 px-4 font-semibold">Class / subgroup</th>
                 <th className="py-2.5 px-4 font-semibold">Status</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
               </tr>
@@ -341,7 +400,7 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
             <tbody className="divide-y" style={{ borderColor: 'var(--eval-border)' }}>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center" style={{ color: 'var(--eval-muted)' }}>
+                    <td colSpan={6} className="py-10 text-center" style={{ color: 'var(--eval-muted)' }}>
                     No students on this roster yet.
                   </td>
                 </tr>
@@ -414,20 +473,25 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
                         </div>
                       )}
                     </td>
-                    <td className="py-2.5 px-4">
-                      <select
-                        className="eval-input py-1 px-2 text-xs w-auto"
-                        value={entry.groupId || ''}
-                        onChange={(e) => handleGroupChange(entry.id, e.target.value)}
-                        aria-label={`Group for ${entry.studentEmail || entry.email}`}
-                      >
-                        <option value="">No group</option>
-                        {groups.map((g) => (
-                          <option key={g.id} value={g.id}>{g.name}</option>
-                        ))}
-                      </select>
-                      {entry.groupId && !groupMap.has(entry.groupId) ? '' : null}
-                    </td>
+                    {(() => {
+                      const selection = groupSelection(entry.groupId);
+                      const descendants = selection.departmentId ? groupDescendants(selection.departmentId) : new Set();
+                      const classGroups = groups.filter((group) => group.id !== selection.departmentId && descendants.has(group.id));
+                      return <>
+                        <td className="py-2 px-3 min-w-40">
+                          <select className="eval-input h-8 w-full text-xs" value={selection.departmentId} onChange={(e) => handleGroupChange(entry.id, e.target.value)} aria-label={`Department for ${entry.studentEmail || entry.email}`}>
+                            <option value="">No department</option>
+                            {rootGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+                          </select>
+                        </td>
+                        <td className="py-2 px-3 min-w-40">
+                          <select className="eval-input h-8 w-full text-xs" value={selection.classId} disabled={!selection.departmentId} onChange={(e) => handleGroupChange(entry.id, e.target.value || selection.departmentId)} aria-label={`Class or subgroup for ${entry.studentEmail || entry.email}`}>
+                            <option value="">No class / department only</option>
+                            {classGroups.map((group) => <option key={group.id} value={group.id}>{groupPath(group.id).split(' / ').slice(1).join(' / ')}</option>)}
+                          </select>
+                        </td>
+                      </>;
+                    })()}
                     <td className="py-2.5 px-4">
                       <span className={`${entry.status === 'active' ? 'eval-badge eval-badge-pass' : 'eval-badge eval-badge-warn'} inline-flex items-center gap-1`}>
                         {entry.status === 'active' ? (
