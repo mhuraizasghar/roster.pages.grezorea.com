@@ -147,9 +147,9 @@ export default function RoomsPanel({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Create Live Room Card */}
-      <form onSubmit={handleCreateRoom} className="eval-card p-5 sm:p-6 space-y-5">
+      <form onSubmit={handleCreateRoom} className="eval-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold flex items-center gap-2">
@@ -172,7 +172,7 @@ export default function RoomsPanel({
         </div>
 
         {/* Mode Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {ROOM_MODES.map((m) => {
             const Icon = m.icon;
             const active = mode === m.id;
@@ -181,7 +181,7 @@ export default function RoomsPanel({
                 key={m.id}
                 type="button"
                 onClick={() => setMode(m.id)}
-                className="text-left p-3.5 rounded-lg border transition-all"
+                className="text-left p-3 rounded-lg border transition-all"
                 style={{
                   borderColor: active ? 'var(--eval-accent)' : 'var(--eval-border)',
                   backgroundColor: active ? 'var(--eval-accent-soft)' : 'var(--eval-bg)',
@@ -336,8 +336,8 @@ export default function RoomsPanel({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t" style={{ borderColor: 'var(--eval-border)' }}>
-          <div className="flex flex-wrap items-center gap-5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t" style={{ borderColor: 'var(--eval-border)' }}>
+          <div className="flex flex-wrap items-center gap-4 text-xs">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -356,20 +356,20 @@ export default function RoomsPanel({
       </form>
 
       {/* Active Rooms */}
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         <h3 className="text-sm font-semibold flex items-center gap-2">
           <Radio className="w-4 h-4" strokeWidth={1.75} style={{ color: 'var(--eval-accent)' }} />
           Active &amp; Lobby Rooms ({activeRooms.length})
         </h3>
         {activeRooms.length === 0 ? (
-          <div className="eval-card p-8 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
+          <div className="eval-card p-6 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>
             No live rooms running right now. Launch one above to generate a room code.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {activeRooms.map((room) => (
-              <div key={room.id} className="eval-card eval-card-hover p-5 flex flex-col justify-between gap-4">
-                <div className="space-y-2">
+              <div key={room.id} className="eval-card eval-card-hover p-4 flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-base font-bold tracking-wider px-2.5 py-0.5 rounded bg-[var(--eval-accent-soft)]" style={{ color: 'var(--eval-accent)' }}>
                       {room.code}
@@ -412,13 +412,13 @@ export default function RoomsPanel({
 
       {/* Past / Ended Rooms */}
       {endedRooms.length > 0 && (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           <h3 className="text-sm font-semibold" style={{ color: 'var(--eval-muted)' }}>
             Ended Sessions ({endedRooms.length})
           </h3>
           <div className="eval-card divide-y" style={{ borderColor: 'var(--eval-border)' }}>
             {endedRooms.map((room) => (
-              <div key={room.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+              <div key={room.id} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-xs font-semibold">{room.code}</span>

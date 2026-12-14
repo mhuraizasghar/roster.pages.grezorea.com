@@ -27,7 +27,7 @@ export default function ActionMenu({ label = 'More actions', items = [], trigger
     if (position) { setPosition(null); return; }
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const width = Math.min(240, window.innerWidth - 24);
+    const width = Math.min(300, window.innerWidth - 24);
     const height = Math.min(items.length * 40 + 4, window.innerHeight - 24);
     const left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
     const top = rect.bottom + height + 8 <= window.innerHeight
@@ -44,7 +44,7 @@ export default function ActionMenu({ label = 'More actions', items = [], trigger
         {items.map((item) => {
           const Icon = item.icon;
           return <button key={item.label} type="button" role="menuitem" disabled={item.disabled} onClick={()=>{setPosition(null);item.onSelect?.()}} className={`flex min-h-10 w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-[var(--eval-surface-muted)] disabled:cursor-wait disabled:opacity-60 ${item.danger?'text-red-700':''}`} style={{ borderColor: 'var(--eval-border)' }}>
-            {Icon && <Icon className={`h-4 w-4 shrink-0 ${item.loading?'animate-spin':''}`}/>}<span>{item.label}</span>
+            {Icon && <Icon className={`h-4 w-4 shrink-0 ${item.loading?'animate-spin':''}`}/>}<span className="whitespace-nowrap">{item.label}</span>
           </button>;
         })}
       </div>

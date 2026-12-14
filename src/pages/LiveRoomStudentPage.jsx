@@ -308,9 +308,9 @@ export default function LiveRoomStudentPage() {
   const myFeedback = currentQ ? feedbackMap[currentQ.id] : null;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4 sm:py-5 space-y-4">
       {/* Room Header */}
-      <div className="eval-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="eval-card p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-bold tracking-wider px-2 py-0.5 rounded bg-[var(--eval-accent-soft)]" style={{ color: 'var(--eval-accent)' }}>
@@ -349,7 +349,7 @@ export default function LiveRoomStudentPage() {
 
       {/* Lobby View */}
       {room.status === 'lobby' && (
-        <div className="eval-card p-10 text-center space-y-3">
+        <div className="eval-card p-7 text-center space-y-3">
           <div className="w-10 h-10 rounded-full mx-auto flex items-center justify-center border" style={{ borderColor: 'var(--eval-border)', backgroundColor: 'var(--eval-bg)', color: 'var(--eval-accent)' }}>
             <Clock className="w-5 h-5" strokeWidth={1.75} />
           </div>

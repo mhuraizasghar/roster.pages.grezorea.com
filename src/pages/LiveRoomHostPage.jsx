@@ -161,7 +161,7 @@ export default function LiveRoomHostPage() {
     .map((entry, index) => ({ ...entry, rank: index + 1 }));
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-4">
       {/* Top Bar */}
       <div className="eval-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -242,7 +242,7 @@ export default function LiveRoomHostPage() {
       )}
 
       {/* Main Split Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Active Question & Controls */}
         <div className={presentMode ? 'lg:col-span-12 space-y-4' : 'lg:col-span-8 space-y-4'}>
           {room.status === 'ended' ? (
@@ -320,7 +320,7 @@ export default function LiveRoomHostPage() {
 
               {/* Current Question Display + Distribution */}
               {currentQ && (
-                <div className="eval-card p-6 space-y-5">
+                <div className="eval-card p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="eval-badge eval-badge-brand font-mono">
                       Question {room.currentQuestionIdx + 1} / {questions.length}
@@ -335,7 +335,7 @@ export default function LiveRoomHostPage() {
                   </h2>
 
                   {(currentQ.options || []).length > 0 ? (
-                    <div className="space-y-2.5">
+                    <div className="space-y-2">
                       {currentQ.options.map((opt, idx) => {
                         const count = Number(dist[String(idx)] || 0);
                         const pct = totalResponsesForQ ? Math.round((count / totalResponsesForQ) * 100) : 0;
@@ -349,7 +349,7 @@ export default function LiveRoomHostPage() {
                         return (
                           <div
                             key={idx}
-                            className="p-3.5 rounded-lg border space-y-2"
+                            className="p-3 rounded-lg border space-y-2"
                             style={{
                               borderColor: room.revealedCurrent && isCorrect ? 'var(--status-pass)' : 'var(--eval-border)',
                               backgroundColor: room.revealedCurrent && isCorrect ? 'var(--status-pass-soft)' : 'var(--eval-bg)',
@@ -411,7 +411,7 @@ export default function LiveRoomHostPage() {
         {!presentMode && (
           <div className="lg:col-span-4 space-y-4">
           {/* Leaderboard (highlighted in Challenge or when scores > 0) */}
-          <div className="eval-card p-5 space-y-3">
+            <div className="eval-card p-4 space-y-2.5">
             <h3 className="text-sm font-semibold flex items-center gap-2">
               <Trophy className="w-4 h-4" style={{ color: 'var(--eval-accent)' }} />
               {room.mode === 'challenge' ? 'Live Challenge Leaderboard' : 'Scoreboard'}
@@ -421,7 +421,7 @@ export default function LiveRoomHostPage() {
                 No participants have joined yet.
               </p>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {visibleLeaderboard.map((entry) => (
                   <div
                     key={entry.studentId}
@@ -442,7 +442,7 @@ export default function LiveRoomHostPage() {
           </div>
 
           {/* Participant Status Pills */}
-          <div className="eval-card p-5 space-y-3">
+          <div className="eval-card p-4 space-y-2.5">
             <h3 className="text-sm font-semibold flex items-center gap-2">
               <Users className="w-4 h-4" style={{ color: 'var(--eval-accent)' }} />
               Joined Students ({activeStudents.length})
