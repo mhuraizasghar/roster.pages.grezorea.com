@@ -153,6 +153,13 @@ html.dark {
     color: var(--eval-ink);
     border: 1px solid var(--eval-border-strong);
   }
+  .roster-group-select,
+  .roster-group-select:disabled {
+    box-sizing: border-box;
+    background-color: var(--eval-surface);
+    color: var(--eval-ink);
+    opacity: 1;
+  }
   .eval-input:focus {
     border-color: var(--eval-accent);
     box-shadow: 0 0 0 3px var(--eval-accent-soft);

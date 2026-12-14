@@ -479,13 +479,13 @@ export default function RosterPanel({ entries, groups, onRefresh }) {
                       const classGroups = groups.filter((group) => group.id !== selection.departmentId && descendants.has(group.id));
                       return <>
                         <td className="py-2 px-3 min-w-40">
-                          <select className="eval-input h-8 w-full text-xs" value={selection.departmentId} onChange={(e) => handleGroupChange(entry.id, e.target.value)} aria-label={`Department for ${entry.studentEmail || entry.email}`}>
+                          <select className="eval-input roster-group-select h-9 w-full min-w-0 px-2.5 py-0 text-xs leading-normal" value={selection.departmentId} onChange={(e) => handleGroupChange(entry.id, e.target.value)} aria-label={`Department for ${entry.studentEmail || entry.email}`}>
                             <option value="">No department</option>
                             {rootGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
                           </select>
                         </td>
                         <td className="py-2 px-3 min-w-40">
-                          <select className="eval-input h-8 w-full text-xs" value={selection.classId} disabled={!selection.departmentId} onChange={(e) => handleGroupChange(entry.id, e.target.value || selection.departmentId)} aria-label={`Class or subgroup for ${entry.studentEmail || entry.email}`}>
+                          <select className="eval-input roster-group-select h-9 w-full min-w-0 px-2.5 py-0 text-xs leading-normal" value={selection.classId} disabled={!selection.departmentId} onChange={(e) => handleGroupChange(entry.id, e.target.value || selection.departmentId)} aria-label={`Class or subgroup for ${entry.studentEmail || entry.email}`}>
                             <option value="">No class / department only</option>
                             {classGroups.map((group) => <option key={group.id} value={group.id}>{groupPath(group.id).split(' / ').slice(1).join(' / ')}</option>)}
                           </select>
