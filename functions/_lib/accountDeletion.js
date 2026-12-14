@@ -119,8 +119,9 @@ export async function handleAccountDeletion({ request, env }) {
     if (profileId && role === 'teacher') {
       const materials = await readRows(`${supabaseUrl}/rest/v1/subject_materials?teacher_id=eq.${encodeURIComponent(profileId)}&select=resource_url`, serviceKey);
       materialPaths.push(...(materials || []).map((row) => storagePathFrom(row.resource_url, 'subject-materials')));
-      const tasks = await readRows(`${supabaseUrl}/rest/v1/classroom_tasks?teacher_id=eq.${encodeURIComponent(profileId)}&select=id`, serviceKey);
+      const tasks = await readRows(`${supabaseUrl}/rest/v1/classroom_tasks?teacher_id=eq.${encodeURIComponent(profileId)}&select=id,attachment_url`, serviceKey);
       const taskIds = (tasks || []).map((row) => row.id).filter(Boolean);
+      materialPaths.push(...(tasks || []).map((row) => storagePathFrom(row.attachment_url, 'subject-materials')));
       for (let index = 0; index < taskIds.length; index += 100) {
         const batch = taskIds.slice(index, index + 100).join(',');
         const submissions = await readRows(`${supabaseUrl}/rest/v1/task_submissions?task_id=in.(${batch})&select=submission_storage_path`, serviceKey);

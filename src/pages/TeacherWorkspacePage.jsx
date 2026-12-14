@@ -34,8 +34,8 @@ const TABS = [
   { id: 'trash', label: 'Trash', icon: Trash2 },
   { id: 'roster', label: 'Students', icon: Users },
   { id: 'groups', label: 'Groups', icon: Users },
-  { id: 'assignments', label: 'Quiz Assignments', icon: CalendarClock },
-  { id: 'courseTasks', label: 'Written Assignments', icon: ClipboardList },
+  { id: 'assignments', label: 'Quizzes', icon: CalendarClock },
+  { id: 'courseTasks', label: 'Assignments', icon: ClipboardList },
   { id: 'courseMaterials', label: 'Course Materials', icon: BookOpen },
   { id: 'rooms', label: 'Live Classrooms', icon: Radio },
   { id: 'reports', label: 'Results & Analytics', icon: BarChart3 },
@@ -536,7 +536,7 @@ export default function TeacherWorkspacePage() {
                       }`}
                       style={{ color: assignmentMode === 'quizzes' ? 'var(--eval-ink)' : 'var(--eval-muted)' }}
                     >
-                      Quiz Assignments ({assignments.length})
+                      Quizzes ({assignments.length})
                     </button>
                     <button
                       type="button"
@@ -546,7 +546,7 @@ export default function TeacherWorkspacePage() {
                       }`}
                       style={{ color: assignmentMode === 'classroom' && classroomSection === 'tasks' ? 'var(--eval-ink)' : 'var(--eval-muted)' }}
                     >
-                      Written Assignments
+                      Assignments
                     </button>
                     <button
                       type="button"

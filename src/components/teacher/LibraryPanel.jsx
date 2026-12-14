@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckSquare,
   ChevronRight,
@@ -20,8 +20,12 @@ import {
   ChevronDown,
   LoaderCircle,
   Users,
+  ClipboardList,
+  Paperclip,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { createClassroomTask, deleteClassroomTask, fetchTeacherClassroomData } from '../../lib/classroomService';
+import { compressFileLossless, formatBytes } from '../../lib/fileCompression';
 import { useToast } from '../Toast';
 import ActionMenu from '../ActionMenu';
 import ProgressOverlay from '../ProgressOverlay';
@@ -114,7 +118,34 @@ export default function LibraryPanel({
   const [folderViewMode, setFolderViewMode] = useState('text');
   const [expandedFolders, setExpandedFolders] = useState(() => new Set());
   const [folderPaths, setFolderPaths] = useState('');
+  const [assignments, setAssignments] = useState([]);
+  const [assignmentSubmissions, setAssignmentSubmissions] = useState([]);
+  const [showAssignmentDialog, setShowAssignmentDialog] = useState(false);
+  const [showAssignmentImportDialog, setShowAssignmentImportDialog] = useState(false);
+  const [assignmentBusy, setAssignmentBusy] = useState(false);
+  const [assignmentImportBusy, setAssignmentImportBusy] = useState(false);
+  const [assignmentTitle, setAssignmentTitle] = useState('');
+  const [assignmentInstructions, setAssignmentInstructions] = useState('');
+  const [assignmentKind, setAssignmentKind] = useState('assignment');
+  const [assignmentSubmission, setAssignmentSubmission] = useState('any');
+  const [assignmentPoints, setAssignmentPoints] = useState(100);
+  const [assignmentDueAt, setAssignmentDueAt] = useState('');
+  const [assignmentFolderId, setAssignmentFolderId] = useState('');
+  const [assignmentAttachment, setAssignmentAttachment] = useState(null);
+  const assignmentImportInputRef = useRef(null);
   const { showToast } = useToast();
+
+  const loadAssignments = async () => {
+    try {
+      const data = await fetchTeacherClassroomData();
+      setAssignments(data.tasks || []);
+      setAssignmentSubmissions(data.submissions || []);
+    } catch (error) {
+      showToast(error.message || 'Could not load assignments.', 'error');
+    }
+  };
+
+  useEffect(() => { loadAssignments(); }, []);
 
   const parseCsv = (text) => {
     const rows = [];
@@ -225,6 +256,134 @@ export default function LibraryPanel({
     showToast(`Exported ${list.length} quiz${list.length === 1 ? '' : 'zes'} as ${format.toUpperCase()}.`);
   };
 
+  const openAssignmentDialog = () => {
+    const rootId = activeSubjectFolderId || folders.find((folder) => folder.isSubject || !folder.parentId)?.id || '';
+    setAssignmentFolderId(rootId);
+    setAssignmentTitle('');
+    setAssignmentInstructions('');
+    setAssignmentKind('assignment');
+    setAssignmentSubmission('any');
+    setAssignmentPoints(100);
+    setAssignmentDueAt('');
+    setAssignmentAttachment(null);
+    setShowAssignmentDialog(true);
+  };
+
+  const handleAssignmentAttachmentPick = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      showToast('Assignment attachments must be 50 MB or smaller.', 'warning');
+      return;
+    }
+    try {
+      const result = await compressFileLossless(file);
+      setAssignmentAttachment({ ...result, contentType: file.type || 'application/octet-stream' });
+    } catch (error) {
+      showToast(error.message || 'Could not process the assignment attachment.', 'error');
+    }
+  };
+
+  const publishLibraryAssignment = async (event) => {
+    event.preventDefault();
+    if (!assignmentFolderId || !assignmentTitle.trim()) {
+      showToast('Choose a subject and enter an assignment title.', 'warning');
+      return;
+    }
+    setAssignmentBusy(true);
+    try {
+      const created = await createClassroomTask({
+        folderId: assignmentFolderId,
+        title: assignmentTitle.trim(),
+        instructions: assignmentInstructions,
+        attachmentFileDataUrl: assignmentAttachment?.dataUrl || '',
+        attachmentFileName: assignmentAttachment?.fileName || '',
+        attachmentIsCompressed: Boolean(assignmentAttachment?.compressed),
+        attachmentContentType: assignmentAttachment?.contentType || '',
+        dueAt: assignmentDueAt ? new Date(assignmentDueAt).toISOString() : null,
+        maxPoints: assignmentPoints,
+        targetType: 'subject',
+        submissionType: assignmentSubmission,
+        taskKind: assignmentKind,
+      });
+      await loadAssignments();
+      setShowAssignmentDialog(false);
+      const emailStatus = created.emailStatus || { sent: 0, failed: 0 };
+      showToast(`Assignment published. ${emailStatus.sent} notification email(s) sent${emailStatus.failed ? `; ${emailStatus.failed} failed` : ''}.`, emailStatus.failed ? 'warning' : 'success');
+    } catch (error) {
+      showToast(error.message || 'Could not publish assignment.', 'error');
+    } finally {
+      setAssignmentBusy(false);
+    }
+  };
+
+  const exportAssignments = (format) => {
+    const list = visibleAssignments.map((task) => ({
+      title: task.title,
+      subject: folders.find((folder) => folder.id === task.folder_id)?.name || '',
+      task_kind: task.task_kind || 'assignment',
+      instructions: task.instructions || '',
+      max_points: task.max_points ?? 100,
+      due_at: task.due_at || '',
+      submission_type: task.submission_type || 'any',
+      reference_url: task.attachment_path ? '' : task.attachment_url || '',
+    }));
+    if (format === 'json') {
+      download('roster-assignments.json', JSON.stringify({ version: 1, assignments: list }, null, 2), 'application/json');
+    } else {
+      const quote = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+      const headers = ['title', 'subject', 'task_kind', 'instructions', 'max_points', 'due_at', 'submission_type', 'reference_url'];
+      download('roster-assignments.csv', [headers.join(','), ...list.map((item) => headers.map((key) => quote(item[key])).join(','))].join('\r\n'), 'text/csv;charset=utf-8');
+    }
+    showToast(`Exported ${list.length} assignment${list.length === 1 ? '' : 's'} as ${format.toUpperCase()}.`);
+  };
+
+  const importAssignments = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || assignmentImportBusy) return;
+    setAssignmentImportBusy(true);
+    try {
+      let rows;
+      if (file.name.toLowerCase().endsWith('.json')) {
+        const parsed = JSON.parse(await file.text());
+        rows = Array.isArray(parsed) ? parsed : parsed.assignments;
+        if (!Array.isArray(rows)) throw new Error('JSON must contain an assignments array.');
+      } else {
+        rows = parseCsv(await file.text());
+      }
+      if (!rows.length || rows.length > 200) throw new Error('Import between 1 and 200 assignments at a time.');
+      const subjects = folders.filter((folder) => folder.isSubject || !folder.parentId);
+      const prepared = rows.map((row, index) => {
+        const title = String(row.title || row.assignment_title || '').trim();
+        if (!title) throw new Error(`Assignment ${index + 1} is missing a title.`);
+        const subjectName = String(row.subject || row.subject_name || '').trim();
+        const namedSubject = subjectName ? subjects.find((folder) => folder.name.toLowerCase() === subjectName.toLowerCase()) : null;
+        if (subjectName && !namedSubject) throw new Error(`Subject "${subjectName}" for assignment "${title}" was not found.`);
+        const subject = namedSubject
+          || subjects.find((folder) => folder.id === (assignmentFolderId || activeSubjectFolderId))
+          || subjects[0];
+        if (!subject) throw new Error(`Choose a subject for assignment "${title}" or add its subject name in the import file.`);
+        return { title, subject, instructions: String(row.instructions || row.description || ''), attachmentUrl: String(row.reference_url || row.attachment_url || ''), taskKind: row.task_kind === 'lab_task' ? 'lab_task' : 'assignment', submissionType: ['text', 'file', 'link', 'any'].includes(row.submission_type) ? row.submission_type : 'any', maxPoints: Math.max(1, Number(row.max_points || 100)), dueAt: row.due_at ? new Date(row.due_at).toISOString() : null };
+      });
+      let sent = 0;
+      let failed = 0;
+      for (const row of prepared) {
+        const created = await createClassroomTask({ folderId: row.subject.id, title: row.title, instructions: row.instructions, attachmentUrl: row.attachmentUrl, taskKind: row.taskKind, submissionType: row.submissionType, maxPoints: row.maxPoints, dueAt: row.dueAt, targetType: 'subject' });
+        sent += Number(created.emailStatus?.sent || 0);
+        failed += Number(created.emailStatus?.failed || 0);
+      }
+      await loadAssignments();
+      setShowAssignmentImportDialog(false);
+      showToast(`Imported ${prepared.length} assignment${prepared.length === 1 ? '' : 's'}; ${sent} notification email(s) sent${failed ? ` and ${failed} failed` : ''}.`, failed ? 'warning' : 'success');
+    } catch (error) {
+      showToast(error.message || 'Could not import assignments.', 'error');
+    } finally {
+      setAssignmentImportBusy(false);
+    }
+  };
+
   const exportFolders = (format) => {
     const byId = new Map(folders.map((f) => [f.id, f]));
     const buildPath = (folder) => {
@@ -312,6 +471,16 @@ export default function LibraryPanel({
         : a.title.localeCompare(b.title);
     });
   }, [quizzes, currentFolderId, search, sortBy, customOrder]);
+
+  const visibleAssignments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q
+      ? assignments.filter((item) => `${item.title || ''} ${item.instructions || ''}`.toLowerCase().includes(q))
+      : assignments.filter((item) => (item.folder_id || null) === currentFolderId);
+    return [...list].sort((a, b) => sortBy === 'updated'
+      ? new Date(b.created_at || 0) - new Date(a.created_at || 0)
+      : String(a.title || '').localeCompare(String(b.title || '')));
+  }, [assignments, currentFolderId, search, sortBy]);
 
   const handleCreateFolder = async (e) => {
     e.preventDefault();
@@ -618,6 +787,26 @@ export default function LibraryPanel({
     return path.join(' / ');
   };
 
+  const renderAssignmentRow = (task, compact = false) => (
+    <div key={`assignment-${task.id}`} className={`group flex w-full items-center gap-2 ${compact ? 'px-3 py-1.5 text-xs' : 'px-3 py-3 text-sm'}`}>
+      <ClipboardList className="h-4 w-4 shrink-0" style={{ color: 'var(--eval-accent)' }} />
+      <button type="button" onClick={() => onManageSubject?.(task.folder_id)} className="min-w-0 flex-1 truncate text-left font-medium" title={task.title}>
+        {task.title}
+      </button>
+      <span className="eval-badge eval-badge-neutral text-[10px]">{task.task_kind === 'lab_task' ? 'Lab task' : 'Assignment'}</span>
+      {task.attachment_file_name && <Paperclip className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--eval-muted)' }} aria-label="Has attachment" title={task.attachment_file_name} />}
+      {!compact && <span className="hidden text-[11px] sm:inline" style={{ color: 'var(--eval-muted)' }}>{task.max_points ?? 100} pts Â· {assignmentSubmissions.filter((submission) => submission.task_id === task.id).length} submissions</span>}
+      <ActionMenu label={`Actions for ${task.title}`} items={[
+        ...(onManageSubject ? [{ label: 'Manage submissions', icon: ClipboardList, onSelect: () => onManageSubject(task.folder_id) }] : []),
+        { label: 'Delete assignment', icon: Trash2, danger: true, onSelect: async () => {
+          if (!window.confirm(`Delete "${task.title}" and its submissions?`)) return;
+          try { await deleteClassroomTask(task.id); await loadAssignments(); showToast('Assignment deleted.'); }
+          catch (error) { showToast(error.message || 'Could not delete assignment.', 'error'); }
+        } },
+      ]} />
+    </div>
+  );
+
   const trashCount = trashFolders.length + trashQuizzes.length;
 
   const renderFolderTree = (folder, depth = 0) => {
@@ -752,7 +941,7 @@ export default function LibraryPanel({
                   title="Empty Trash permanently"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>{bulkBusy ? 'Deleting…' : 'Empty Trash'}</span>
+                  <span>{bulkBusy ? 'Deletingâ€¦' : 'Empty Trash'}</span>
                 </button>
               </div>
             )}
@@ -765,7 +954,7 @@ export default function LibraryPanel({
                 type="text"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search library…"
+                placeholder="Search libraryâ€¦"
                 aria-label="Search library"
                 className="w-full h-8 pl-8 pr-3 py-1 text-xs border rounded focus:outline-none transition-colors"
                 style={{ borderColor: 'var(--eval-border-strong)', backgroundColor: 'var(--eval-surface)', color: 'var(--eval-ink)' }}
@@ -788,7 +977,10 @@ export default function LibraryPanel({
               triggerClassName="inline-flex items-center gap-1.5 h-8 py-1 px-3 text-xs font-medium rounded shrink-0 transition-colors cursor-pointer eval-btn-secondary"
               items={[
                 {label:'New quiz',icon:Plus,onSelect:handleCreateQuiz},
-                ...(onManageSubject ? [{label:'Written assignments & course materials',icon:FileText,onSelect:()=>onManageSubject(activeSubjectFolderId)}] : []),
+                {label:'New assignment',icon:ClipboardList,onSelect:openAssignmentDialog},
+                {label:'Import assignments (JSON / CSV)',icon:Upload,onSelect:()=>setShowAssignmentImportDialog(true)},
+                {label:'Export assignments (JSON)',icon:Download,onSelect:()=>exportAssignments('json')},
+                {label:'Export assignments (CSV)',icon:Download,onSelect:()=>exportAssignments('csv')},
                 {label:selectionMode?'Done selecting':'Select items',icon:CheckSquare,onSelect:()=>{if(selectionMode){setSelectionMode(false);setSelectedKeys(new Set());}else{setSelectionMode(true);}}},
                 {label:'Import quiz',icon:Upload,onSelect:()=>setImporting(true)},
                 {label:'Export quizzes (JSON)',icon:Download,onSelect:()=>exportQuizzes('json')},
@@ -802,7 +994,47 @@ export default function LibraryPanel({
         )}
       </div>
 
-      {importing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e)=>{if(e.target===e.currentTarget && !quizImportBusy)setImporting(false)}}><div className="w-full max-w-lg rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3" style={{borderColor:'var(--eval-border-strong)'}} role="dialog" aria-modal="true" aria-labelledby="quiz-import-title"><div className="flex items-start justify-between gap-3"><div><h3 id="quiz-import-title" className="text-sm font-semibold">Import quizzes</h3><p className="mt-0.5 text-xs" style={{color:'var(--eval-muted)'}}>Choose a JSON or CSV quiz file. It will be added to the current folder.</p></div><button type="button" disabled={quizImportBusy} onClick={()=>setImporting(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md disabled:opacity-40">×</button></div><div className="grid gap-2 sm:grid-cols-2"><label className={`eval-btn-secondary justify-center text-xs ${quizImportBusy ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>{quizImportBusy ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Upload className="h-4 w-4"/>} Import JSON<input type="file" accept=".json,application/json" className="sr-only" disabled={quizImportBusy} onChange={handleImport}/></label><label className={`eval-btn-secondary justify-center text-xs ${quizImportBusy ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>{quizImportBusy ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Upload className="h-4 w-4"/>} Import CSV<input type="file" accept=".csv,text/csv" className="sr-only" disabled={quizImportBusy} onChange={handleImport}/></label></div>{quizImportBusy && quizImportProgress && (<div className="space-y-1.5"><div className="flex items-center justify-between text-[11px]" style={{color:'var(--eval-muted)'}}><span className="inline-flex items-center gap-1.5"><LoaderCircle className="h-3 w-3 animate-spin" style={{color:'var(--eval-accent)'}}/>Importing quizzes…</span><span className="font-mono">{quizImportProgress.total ? `${quizImportProgress.done}/${quizImportProgress.total}` : 'Reading file…'}</span></div><div className="h-1.5 w-full overflow-hidden rounded-full" style={{backgroundColor:'var(--eval-surface-muted)'}}><div className="h-full transition-all" style={{width:`${quizImportProgress.total ? Math.round((quizImportProgress.done / quizImportProgress.total) * 100) : 30}%`, backgroundColor:'var(--eval-accent)'}}/></div></div>)}<p className="text-xs" style={{color:'var(--eval-muted)'}}>Download a sample JSON or CSV file, or read the format guide before importing.</p><div className="flex flex-wrap gap-4 text-xs"><a className="underline" href="/templates/quiz-import-sample.json" download>Sample JSON</a><a className="underline" href="/templates/quiz-import-sample.csv" download>Sample CSV</a><a className="underline" href="/templates/quiz-import-format.md" download>Format guide</a></div></div></div>}
+      {showAssignmentImportDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !assignmentImportBusy) setShowAssignmentImportDialog(false); }}>
+          <div className="w-full max-w-md space-y-4 rounded-lg border bg-[var(--eval-bg)] p-5 shadow-xl" style={{ borderColor: 'var(--eval-border-strong)' }} role="dialog" aria-modal="true" aria-labelledby="import-assignment-title">
+            <div className="flex items-start justify-between gap-3"><div><h2 id="import-assignment-title" className="text-base font-semibold">Import assignments</h2><p className="mt-1 text-xs" style={{ color: 'var(--eval-muted)' }}>Each assignment must name a subject, unless you opened this from inside a subject folder. Imported assignments publish immediately and notify enrolled students.</p></div><button type="button" disabled={assignmentImportBusy} onClick={() => setShowAssignmentImportDialog(false)} className="eval-btn-ghost h-7 w-7 p-0" aria-label="Close">Ã—</button></div>
+            <label className={`eval-btn-secondary w-full justify-center text-xs ${assignmentImportBusy ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}><Upload className="h-4 w-4" />{assignmentImportBusy ? 'Importing assignmentsâ€¦' : 'Choose JSON or CSV'}<input ref={assignmentImportInputRef} type="file" accept=".json,.csv,application/json,text/csv" className="sr-only" onChange={importAssignments} disabled={assignmentImportBusy} /></label>
+            <div className="flex flex-wrap gap-4 text-xs"><a className="underline" href="/templates/assignment-import-sample.json" download>JSON sample</a><a className="underline" href="/templates/assignment-import-sample.csv" download>CSV sample</a><a className="underline" href="/templates/assignment-import-format.md" download>Format guide</a></div>
+            <div className="flex justify-end"><button type="button" disabled={assignmentImportBusy} onClick={() => setShowAssignmentImportDialog(false)} className="eval-btn-secondary h-8 px-3 text-xs">Close</button></div>
+          </div>
+        </div>
+      )}
+
+      {showAssignmentDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !assignmentBusy) setShowAssignmentDialog(false); }}>
+          <form onSubmit={publishLibraryAssignment} className="w-full max-w-xl space-y-4 rounded-lg border bg-[var(--eval-bg)] p-5 shadow-xl" style={{ borderColor: 'var(--eval-border-strong)' }} role="dialog" aria-modal="true" aria-labelledby="create-assignment-title">
+            <div className="flex items-start justify-between gap-3">
+              <div><h2 id="create-assignment-title" className="text-base font-semibold">New assignment</h2><p className="mt-1 text-xs" style={{ color: 'var(--eval-muted)' }}>Choose a subject and publish. Its enrolled students will receive an email. Attach an optional PDF or Word document here.</p></div>
+              <button type="button" onClick={() => setShowAssignmentDialog(false)} disabled={assignmentBusy} className="eval-btn-ghost h-7 w-7 p-0" aria-label="Close">Ã—</button>
+            </div>
+            <label className="block text-xs font-medium">Subject
+              <select className="eval-input mt-1 h-10 px-3 py-1 text-sm" value={assignmentFolderId} onChange={(event) => setAssignmentFolderId(event.target.value)} required>
+                <option value="">Choose a subject</option>
+                {folders.filter((folder) => folder.isSubject || !folder.parentId).map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+              </select>
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-medium">Type<select className="eval-input mt-1 h-10 px-3 py-1 text-sm" value={assignmentKind} onChange={(event) => setAssignmentKind(event.target.value)}><option value="assignment">Assignment</option><option value="lab_task">Lab task</option></select></label>
+              <label className="block text-xs font-medium">Student submission<select className="eval-input mt-1 h-10 px-3 py-1 text-sm" value={assignmentSubmission} onChange={(event) => setAssignmentSubmission(event.target.value)}><option value="any">Text, link, or file</option><option value="file">File only</option><option value="text">Text only</option><option value="link">Link only</option></select></label>
+            </div>
+            <label className="block text-xs font-medium">Title<input className="eval-input mt-1 h-10 px-3 py-1 text-sm" value={assignmentTitle} onChange={(event) => setAssignmentTitle(event.target.value)} maxLength={160} required placeholder="For example: Essay 1" /></label>
+            <label className="block text-xs font-medium">Instructions<textarea className="eval-input mt-1 min-h-24 px-3 py-2 text-sm" value={assignmentInstructions} onChange={(event) => setAssignmentInstructions(event.target.value)} maxLength={5000} placeholder="Describe the work students should complete." /></label>
+            <div className="space-y-1.5"><label className="eval-btn-secondary h-9 w-full justify-center px-3 text-xs cursor-pointer"><Paperclip className="h-3.5 w-3.5" />{assignmentAttachment?.fileName || 'Attach instructions or reference file (optional)'}<input type="file" accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.ppt,.pptx,.xls,.xlsx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only" onChange={handleAssignmentAttachmentPick} /></label>{assignmentAttachment && <div className="flex items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--eval-muted)' }}><span className="truncate">{assignmentAttachment.fileName} Â· {assignmentAttachment.compressed ? `compressed ${formatBytes(assignmentAttachment.originalSize)} to ${formatBytes(assignmentAttachment.compressedSize)}` : `${formatBytes(assignmentAttachment.originalSize)} ready`}</span><button type="button" onClick={() => setAssignmentAttachment(null)} className="underline">Remove</button></div>}</div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-medium">Points<input className="eval-input mt-1 h-10 px-3 py-1 text-sm" type="number" min="1" value={assignmentPoints} onChange={(event) => setAssignmentPoints(event.target.value)} /></label>
+              <label className="block text-xs font-medium">Due date<input className="eval-input mt-1 h-10 px-3 py-1 text-sm" type="datetime-local" value={assignmentDueAt} onChange={(event) => setAssignmentDueAt(event.target.value)} /></label>
+            </div>
+            <div className="flex justify-end gap-2 pt-1"><button type="button" disabled={assignmentBusy} onClick={() => setShowAssignmentDialog(false)} className="eval-btn-secondary h-9 px-3 text-xs">Cancel</button><button type="submit" disabled={assignmentBusy || !assignmentFolderId} className="eval-btn-primary h-9 px-4 text-xs"><Plus className="h-3.5 w-3.5" />{assignmentBusy ? 'Publishingâ€¦' : 'Publish assignment'}</button></div>
+          </form>
+        </div>
+      )}
+
+      {importing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e)=>{if(e.target===e.currentTarget && !quizImportBusy)setImporting(false)}}><div className="w-full max-w-lg rounded-md border bg-[var(--eval-bg)] p-5 shadow-lg space-y-3" style={{borderColor:'var(--eval-border-strong)'}} role="dialog" aria-modal="true" aria-labelledby="quiz-import-title"><div className="flex items-start justify-between gap-3"><div><h3 id="quiz-import-title" className="text-sm font-semibold">Import quizzes</h3><p className="mt-0.5 text-xs" style={{color:'var(--eval-muted)'}}>Choose a JSON or CSV quiz file. It will be added to the current folder.</p></div><button type="button" disabled={quizImportBusy} onClick={()=>setImporting(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md disabled:opacity-40">Ã—</button></div><div className="grid gap-2 sm:grid-cols-2"><label className={`eval-btn-secondary justify-center text-xs ${quizImportBusy ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>{quizImportBusy ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Upload className="h-4 w-4"/>} Import JSON<input type="file" accept=".json,application/json" className="sr-only" disabled={quizImportBusy} onChange={handleImport}/></label><label className={`eval-btn-secondary justify-center text-xs ${quizImportBusy ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>{quizImportBusy ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Upload className="h-4 w-4"/>} Import CSV<input type="file" accept=".csv,text/csv" className="sr-only" disabled={quizImportBusy} onChange={handleImport}/></label></div>{quizImportBusy && quizImportProgress && (<div className="space-y-1.5"><div className="flex items-center justify-between text-[11px]" style={{color:'var(--eval-muted)'}}><span className="inline-flex items-center gap-1.5"><LoaderCircle className="h-3 w-3 animate-spin" style={{color:'var(--eval-accent)'}}/>Importing quizzesâ€¦</span><span className="font-mono">{quizImportProgress.total ? `${quizImportProgress.done}/${quizImportProgress.total}` : 'Reading fileâ€¦'}</span></div><div className="h-1.5 w-full overflow-hidden rounded-full" style={{backgroundColor:'var(--eval-surface-muted)'}}><div className="h-full transition-all" style={{width:`${quizImportProgress.total ? Math.round((quizImportProgress.done / quizImportProgress.total) * 100) : 30}%`, backgroundColor:'var(--eval-accent)'}}/></div></div>)}<p className="text-xs" style={{color:'var(--eval-muted)'}}>Download a sample JSON or CSV file, or read the format guide before importing.</p><div className="flex flex-wrap gap-4 text-xs"><a className="underline" href="/templates/quiz-import-sample.json" download>Sample JSON</a><a className="underline" href="/templates/quiz-import-sample.csv" download>Sample CSV</a><a className="underline" href="/templates/quiz-import-format.md" download>Format guide</a></div></div></div>}
 
       {/* New / Import Folder Modal */}
       {showNewFolder && !showTrash && (
@@ -810,14 +1042,14 @@ export default function LibraryPanel({
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 id="folder-modal-title" className="text-sm font-semibold">{currentFolderId ? 'Create or import subfolders' : 'Create or import subject folders'}</h3>
-              <p className="text-[11px]" style={{color:'var(--eval-muted)'}}>{folderImportFile ? `${folderImportFile} · ${folderPreviewTree.pathCount} paths (${folderPreviewTree.uniqueCount} folders)` : 'Enter one folder path per line, or load a CSV / JSON structure file.'}</p>
+              <p className="text-[11px]" style={{color:'var(--eval-muted)'}}>{folderImportFile ? `${folderImportFile} Â· ${folderPreviewTree.pathCount} paths (${folderPreviewTree.uniqueCount} folders)` : 'Enter one folder path per line, or load a CSV / JSON structure file.'}</p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <div className="inline-flex rounded border p-0.5 text-[11px]" style={{borderColor:'var(--eval-border-strong)',backgroundColor:'var(--eval-surface)'}}>
                 <button type="button" onClick={()=>setFolderViewMode('map')} className={`px-2 py-0.5 rounded-sm transition-colors ${folderViewMode==='map'?'font-semibold bg-[var(--eval-surface-muted)]':''}`} style={{color:folderViewMode==='map'?'var(--eval-ink)':'var(--eval-muted)'}}>Folders map</button>
                 <button type="button" onClick={()=>setFolderViewMode('text')} className={`px-2 py-0.5 rounded-sm transition-colors ${folderViewMode==='text'?'font-semibold bg-[var(--eval-surface-muted)]':''}`} style={{color:folderViewMode==='text'?'var(--eval-ink)':'var(--eval-muted)'}}>Plain text</button>
               </div>
-              <button type="button" disabled={creatingFolders} onClick={() => setShowNewFolder(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md disabled:opacity-40">×</button>
+              <button type="button" disabled={creatingFolders} onClick={() => setShowNewFolder(false)} aria-label="Close" className="eval-btn-ghost h-7 w-7 p-0 rounded-md disabled:opacity-40">Ã—</button>
             </div>
           </div>
           <div className="flex-1 min-w-[200px]">
@@ -870,7 +1102,7 @@ export default function LibraryPanel({
               <div className="flex items-center justify-between text-[11px]" style={{color:'var(--eval-muted)'}}>
                 <span className="inline-flex items-center gap-1.5 truncate">
                   <LoaderCircle className="h-3 w-3 animate-spin shrink-0" style={{color:'var(--eval-accent)'}}/>
-                  {folderProgress.current ? `Creating "${folderProgress.current}"…` : 'Saving folders…'}
+                  {folderProgress.current ? `Creating "${folderProgress.current}"â€¦` : 'Saving foldersâ€¦'}
                 </span>
                 <span className="font-mono shrink-0">{folderProgress.done}/{folderProgress.total}</span>
               </div>
@@ -883,7 +1115,7 @@ export default function LibraryPanel({
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" disabled={creatingFolders} onClick={() => setShowNewFolder(false)} className="eval-btn-secondary text-xs h-9 py-1.5">Cancel</button>
             <button type="submit" disabled={creatingFolders} className="eval-btn-primary text-xs h-9 py-1.5">
-              {creatingFolders ? <><LoaderCircle className="h-3.5 w-3.5 animate-spin"/>Creating…</> : 'Create folders'}
+              {creatingFolders ? <><LoaderCircle className="h-3.5 w-3.5 animate-spin"/>Creatingâ€¦</> : 'Create folders'}
             </button>
           </div>
         </form></div>
@@ -1040,7 +1272,7 @@ export default function LibraryPanel({
                     style={{ color: 'var(--status-fail)' }}
                   >
                     {bulkBusy ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
-                    {bulkBusy && opProgress ? `Moving ${Math.round((opProgress.done / Math.max(1, opProgress.total)) * 100)}% (${opProgress.done}/${opProgress.total})` : bulkBusy ? 'Moving…' : 'Move to Trash'}
+                    {bulkBusy && opProgress ? `Moving ${Math.round((opProgress.done / Math.max(1, opProgress.total)) * 100)}% (${opProgress.done}/${opProgress.total})` : bulkBusy ? 'Movingâ€¦' : 'Move to Trash'}
                   </button>
                 )}
                 <button
@@ -1059,17 +1291,17 @@ export default function LibraryPanel({
             </div>
           )}
           <div className="eval-card overflow-hidden divide-y" style={{ borderColor: 'var(--eval-border)' }}>
-            {visibleFolders.length === 0 && visibleQuizzes.length === 0 ? (
+            {visibleFolders.length === 0 && visibleQuizzes.length === 0 && visibleAssignments.length === 0 ? (
               <div className="p-10 text-center space-y-2">
                 <p className="text-sm font-medium">{search ? 'No matching items' : 'This folder is empty'}</p>
                 <p className="text-xs" style={{ color: 'var(--eval-muted)' }}>
-                  Create a quiz or folder here, or move existing items into this location.
+                  Create a quiz, assignment, or folder here, or move existing items into this location.
                 </p>
               </div>
             ) : (
               <>
             {visibleFolders.map((folder) => {
-                  const contents = folders.filter((item) => item.parentId === folder.id).length + quizzes.filter((item) => item.folderId === folder.id).length;
+                  const contents = folders.filter((item) => item.parentId === folder.id).length + quizzes.filter((item) => item.folderId === folder.id).length + assignments.filter((item) => item.folder_id === folder.id).length;
                   const isDraggingThis = dragState?.kind === 'folder' && dragState.id === folder.id;
                   const isTarget = dropTarget?.kind === 'folder' && dropTarget.id === folder.id;
                   const targetMode = isTarget ? dropTarget.mode : null;
@@ -1147,7 +1379,7 @@ export default function LibraryPanel({
                       <button type="button" onClick={() => setMovingItem({ kind: 'folder', id: folder.id, title: folder.name })} className="eval-btn-ghost p-1.5" title="Move folder"><Move className="h-3.5 w-3.5" /></button>
                       <button type="button" onClick={() => handleSoftDeleteFolder(folder)} className="eval-btn-ghost p-1.5" title="Move folder to Trash" style={{ color: 'var(--status-fail)' }}><Trash2 className="h-3.5 w-3.5" /></button>
                     </div></div>
-                    {expandedFolders.has(folder.id) && <div className="ml-8 border-l border-[var(--eval-border)]">{folders.filter(f=>f.parentId===folder.id).map(child=>renderFolderTree(child,0))}{quizzes.filter(q=>q.folderId===folder.id).map(q=><div key={q.id} className="group flex w-full items-center gap-2 px-3 py-1.5 text-xs"><DragGrip12 draggable onDragStart={(e)=>{e.stopPropagation();handleDragStart(e,{kind:'quiz',id:q.id,title:q.title});}} onDragEnd={handleDragEnd}/><FileText className="h-3.5 w-3.5 shrink-0"/><button type="button" onClick={()=>onEditQuiz(q)} className="min-w-0 flex-1 truncate text-left">{q.title}</button></div>)}</div>}
+                    {expandedFolders.has(folder.id) && <div className="ml-8 border-l border-[var(--eval-border)]">{folders.filter(f=>f.parentId===folder.id).map(child=>renderFolderTree(child,0))}{quizzes.filter(q=>q.folderId===folder.id).map(q=><div key={q.id} className="group flex w-full items-center gap-2 px-3 py-1.5 text-xs"><DragGrip12 draggable onDragStart={(e)=>{e.stopPropagation();handleDragStart(e,{kind:'quiz',id:q.id,title:q.title});}} onDragEnd={handleDragEnd}/><FileText className="h-3.5 w-3.5 shrink-0"/><button type="button" onClick={()=>onEditQuiz(q)} className="min-w-0 flex-1 truncate text-left">{q.title}</button></div>)}{assignments.filter(task=>task.folder_id===folder.id).map(task=>renderAssignmentRow(task,true))}</div>}
                   </React.Fragment>
                 })}
                 {visibleQuizzes.map((quiz) => {
@@ -1202,7 +1434,7 @@ export default function LibraryPanel({
                     <FileText className="h-5 w-5 shrink-0" style={{ color: 'var(--eval-muted)' }} />
                     <button type="button" onClick={() => onEditQuiz(quiz)} className="min-w-0 flex-1 text-left">
                       <span className="block truncate text-sm font-medium">{quiz.title}</span>
-                      <span className="block truncate text-[11px]" style={{ color: 'var(--eval-muted)' }}>{quiz.subject || 'General'} · {(quiz.draftQuestions || []).length} questions{quiz.description ? ` · ${quiz.description}` : ''}</span>
+                      <span className="block truncate text-[11px]" style={{ color: 'var(--eval-muted)' }}>{quiz.subject || 'General'} Â· {(quiz.draftQuestions || []).length} questions{quiz.description ? ` Â· ${quiz.description}` : ''}</span>
                     </button>
                     <ActionMenu label={`More actions for ${quiz.title}`} items={[
                       {label:'Start live room',icon:Radio,onSelect:()=>onLaunchLive(quiz)},
@@ -1214,6 +1446,7 @@ export default function LibraryPanel({
                   </div>
                   );
                 })}
+                {visibleAssignments.map((task) => renderAssignmentRow(task))}
               </>
             )}
           </div>

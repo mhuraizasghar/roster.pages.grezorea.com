@@ -18,16 +18,25 @@ import {
   downloadSubjectMaterial,
   deleteClassroomTask,
   deleteSubjectMaterial,
+  downloadTaskAttachment,
   enrollGroupInSubject,
   enrollStudentsInSubject,
   fetchSubjectGroupLinks,
   fetchTeacherClassroomData,
   gradeTaskSubmission,
+  extendClassroomTaskDeadline,
   unenrollStudentFromSubject,
   unlinkGroupFromSubject,
 } from '../../lib/classroomService';
 import { compressFileLossless, formatBytes } from '../../lib/fileCompression';
 import { useToast } from '../Toast';
+
+function toDateTimeLocal(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+}
 
 export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [], groups = [], initialFolderId = '', section = 'tasks' }) {
   const { showToast } = useToast();
@@ -70,12 +79,29 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
     }
   };
 
+  const handleTaskAttachmentPick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      showToast('Assignment attachments must be 50 MB or smaller.', 'warning');
+      return;
+    }
+    try {
+      const res = await compressFileLossless(file);
+      setTaskAttachment({ ...res, contentType: file.type || 'application/octet-stream' });
+    } catch (err) {
+      showToast(err.message || 'Could not process the attachment.', 'error');
+    }
+  };
+
   // Task form
   const [taskTitle, setTaskTitle] = useState('');
   const [taskInstructions, setTaskInstructions] = useState('');
   const [taskDueAt, setTaskDueAt] = useState('');
   const [taskPoints, setTaskPoints] = useState(100);
   const [taskAttachmentUrl, setTaskAttachmentUrl] = useState('');
+  const [taskAttachment, setTaskAttachment] = useState(null);
   const [taskSubmissionType, setTaskSubmissionType] = useState('any');
   const [taskKind, setTaskKind] = useState('assignment');
   const [savingTask, setSavingTask] = useState(false);
@@ -93,6 +119,8 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
   const [gradeInputs, setGradeInputs] = useState({});
   const [feedbackInputs, setFeedbackInputs] = useState({});
   const [gradingId, setGradingId] = useState(null);
+  const [deadlineInputs, setDeadlineInputs] = useState({});
+  const [savingDeadlineId, setSavingDeadlineId] = useState('');
 
   const subjectFolders = useMemo(() => {
     const subjects = folders.filter((f) => f.isSubject || !f.parentId);
@@ -259,6 +287,10 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
         title: taskTitle,
         instructions: taskInstructions,
         attachmentUrl: taskAttachmentUrl,
+        attachmentFileDataUrl: taskAttachment?.dataUrl || '',
+        attachmentFileName: taskAttachment?.fileName || '',
+        attachmentIsCompressed: Boolean(taskAttachment?.compressed),
+        attachmentContentType: taskAttachment?.contentType || '',
         dueAt: taskDueAt ? new Date(taskDueAt).toISOString() : null,
         maxPoints: taskPoints,
         targetType: selectedFolderId ? 'subject' : 'all_roster',
@@ -269,6 +301,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
       setTaskInstructions('');
       setTaskDueAt('');
       setTaskAttachmentUrl('');
+      setTaskAttachment(null);
       setTaskSubmissionType('any');
       setTaskKind('assignment');
       showToast(`Task published. ${task.emailStatus?.sent || 0} notification email(s) sent${task.emailStatus?.failed ? `; ${task.emailStatus.failed} failed` : ''}.`, task.emailStatus?.failed ? 'warning' : 'success');
@@ -292,6 +325,25 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
       showToast(err.message || 'Could not save grade.', 'error');
     } finally {
       setGradingId(null);
+    }
+  };
+
+  const handleExtendDeadline = async (task, studentEmail) => {
+    const key = `${task.id}:${studentEmail.toLowerCase()}`;
+    const value = deadlineInputs[key] || '';
+    if (!value) {
+      showToast('Choose the new deadline first.', 'warning');
+      return;
+    }
+    setSavingDeadlineId(key);
+    try {
+      await extendClassroomTaskDeadline({ taskId: task.id, studentEmail, extendedDueAt: new Date(value).toISOString() });
+      showToast(`Deadline extended for ${studentEmail}.`);
+      await loadData();
+    } catch (err) {
+      showToast(err.message || 'Could not extend this deadline.', 'error');
+    } finally {
+      setSavingDeadlineId('');
     }
   };
 
@@ -634,13 +686,13 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
       {section === 'tasks' && <section className="eval-card p-4 space-y-4">
         <h3 className="text-sm font-semibold flex items-center gap-1.5">
           <ClipboardList className="h-4 w-4" style={{ color: 'var(--eval-accent)' }} />
-          Written Assignments &amp; Lab Tasks <span className="font-normal" style={{ color: 'var(--eval-muted)' }}>(separate from quizzes)</span>
+          Assignments &amp; Lab Tasks <span className="font-normal" style={{ color: 'var(--eval-muted)' }}>(separate from quizzes)</span>
         </h3>
         <p className="-mt-2 text-xs" style={{ color: 'var(--eval-muted)' }}>Create work for this subject. Enrolled students are notified by email and can submit text, a link, or a file. Upload shared reference files under Course Materials.</p>
 
         <form onSubmit={handleCreateTask} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <select value={taskKind} onChange={(e) => setTaskKind(e.target.value)} className="eval-input h-10 text-sm rounded sm:col-span-3" aria-label="Work type">
-            <option value="assignment">Written assignment</option>
+            <option value="assignment">Assignment</option>
             <option value="lab_task">Lab task</option>
           </select>
           <input
@@ -684,6 +736,10 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
             placeholder="Reference link (optional; upload files in Course Materials)"
             className="eval-input h-8 text-xs rounded sm:col-span-2"
           />
+          <label className="eval-btn-secondary h-8 justify-center px-2 text-xs rounded cursor-pointer">
+            <Paperclip className="h-3.5 w-3.5" /> {taskAttachment?.fileName || 'Attach PDF / Word file'}
+            <input type="file" accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.ppt,.pptx,.xls,.xlsx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only" onChange={handleTaskAttachmentPick} />
+          </label>
           <input
             type="datetime-local"
             value={taskDueAt}
@@ -714,6 +770,15 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
                           {task.instructions}
                         </p>
                       )}
+                      {task.attachment_url && (
+                        task.attachment_path ? (
+                          <button type="button" onClick={async () => { try { await downloadTaskAttachment(task); } catch (err) { showToast(err.message || 'Could not open assignment attachment.', 'error'); } }} className="mt-1 inline-flex items-center gap-1 text-[11px] underline" style={{ color: 'var(--eval-accent)' }}>
+                            <Paperclip className="h-3 w-3" /> {task.attachment_file_name || 'Download attachment'}
+                          </button>
+                        ) : (
+                          <a href={task.attachment_url} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[11px] underline" style={{ color: 'var(--eval-accent)' }}><Paperclip className="h-3 w-3" />Reference file</a>
+                        )
+                      )}
                       <div className="text-[11px] mt-1" style={{ color: 'var(--eval-muted)' }}>
                         Max {task.max_points} pts
                         {task.due_at ? ` · Due ${new Date(task.due_at).toLocaleString()}` : ''}
@@ -733,6 +798,24 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
+
+                  <details className="border-t pt-2" style={{ borderColor: 'var(--eval-border)' }}>
+                    <summary className="cursor-pointer text-[11px] font-medium">Extend deadlines for students</summary>
+                    <div className="mt-2 divide-y" style={{ borderColor: 'var(--eval-border)' }}>
+                      {folderEnrollments.map((enrollment) => {
+                        const email = String(enrollment.student_email || '').toLowerCase();
+                        const key = `${task.id}:${email}`;
+                        const rosterStudent = rosterEntries.find((entry) => String(entry.studentEmail || entry.email || '').toLowerCase() === email);
+                        const currentDue = task.deadline_overrides?.[email] || task.due_at;
+                        return <div key={key} className="flex flex-wrap items-center gap-2 py-2">
+                          <span className="min-w-[150px] flex-1">{rosterStudent?.displayName || email}<span className="ml-1" style={{ color: 'var(--eval-muted)' }}>{currentDue ? `Due ${new Date(currentDue).toLocaleString()}` : 'No deadline'}</span></span>
+                          <input type="datetime-local" min={toDateTimeLocal(new Date())} value={deadlineInputs[key] ?? toDateTimeLocal(currentDue)} onChange={(event) => setDeadlineInputs((previous) => ({ ...previous, [key]: event.target.value }))} className="eval-input h-8 w-52 px-2 py-0 text-[11px]" aria-label={`New deadline for ${email}`} />
+                          <button type="button" disabled={savingDeadlineId === key} onClick={() => handleExtendDeadline(task, email)} className="eval-btn-secondary h-8 px-2.5 text-[11px]">{savingDeadlineId === key ? 'Saving…' : 'Save deadline'}</button>
+                        </div>;
+                      })}
+                      {folderEnrollments.length === 0 && <p className="py-2 text-[11px]" style={{ color: 'var(--eval-muted)' }}>Enroll students in this subject to manage individual deadlines.</p>}
+                    </div>
+                  </details>
 
                   {subs.length > 0 && (
                     <div className="divide-y border-t pt-2 space-y-2" style={{ borderColor: 'var(--eval-border)' }}>

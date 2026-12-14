@@ -18,7 +18,7 @@ import {
   Send,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { downloadSubjectMaterial, fetchStudentClassroomData, submitStudentTask } from '../lib/classroomService';
+import { downloadSubjectMaterial, downloadTaskAttachment, fetchStudentClassroomData, submitStudentTask } from '../lib/classroomService';
 import { compressFileLossless, formatBytes } from '../lib/fileCompression';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -46,6 +46,12 @@ export default function StudentDashboardPage() {
   const [activeSection, setActiveSection] = useState('overview');
   const [assignmentFilter, setAssignmentFilter] = useState('all');
   const [roomCodeInput, setRoomCodeInput] = useState('');
+  const [clockNow, setClockNow] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -141,6 +147,11 @@ export default function StudentDashboardPage() {
     e.preventDefault();
     const draft = taskDrafts[task.id] || {};
     const existing = classroom.submissions.find((s) => s.task_id === task.id);
+    const effectiveDueAt = task.effective_due_at || task.due_at;
+    if (effectiveDueAt && Date.now() > new Date(effectiveDueAt).getTime()) {
+      showToast('The submission deadline has passed. Ask your teacher to extend it.', 'warning');
+      return;
+    }
     const textVal = draft.text !== undefined ? draft.text : (existing?.submission_text || '');
     const urlVal = draft.url !== undefined ? draft.url : (existing?.submission_url || '');
     const type = task.submission_type || 'any';
@@ -504,6 +515,8 @@ export default function StudentDashboardPage() {
                                   .map((task) => {
                                     const sub = classroom.submissions.find((s) => s.task_id === task.id);
                                     const draft = taskDrafts[task.id] || {};
+                                    const effectiveDueAt = task.effective_due_at || task.due_at;
+                                    const deadlinePassed = Boolean(effectiveDueAt && clockNow > new Date(effectiveDueAt).getTime());
                                     return (
                                       <form
                                         key={task.id}
@@ -517,17 +530,20 @@ export default function StudentDashboardPage() {
                                             <span className="eval-badge eval-badge-neutral text-[10px]">{task.task_kind === 'lab_task' ? 'Lab task' : 'Assignment'}</span>
                                           </span>
                                           <span className="eval-badge eval-badge-neutral text-[10px] capitalize">
-                                            {sub ? (sub.status === 'graded' ? `Graded: ${sub.grade}/${task.max_points}` : 'Submitted') : `Due ${task.due_at ? new Date(task.due_at).toLocaleDateString() : 'Open'}`}
+                                            {sub ? (sub.status === 'graded' ? `Graded: ${sub.grade}/${task.max_points}` : 'Submitted') : deadlinePassed ? 'Submission closed' : `Due ${effectiveDueAt ? new Date(effectiveDueAt).toLocaleDateString() : 'Open'}`}
                                           </span>
                                         </div>
                                         {task.instructions && (
                                           <p className="text-[11px]" style={{ color: 'var(--eval-muted)' }}>{task.instructions}</p>
                                         )}
-                                        {task.attachment_url && (
-                                          <a href={task.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] underline" style={{ color: 'var(--eval-accent)' }}>
-                                            <Paperclip className="h-3 w-3" /> Reference Resource
-                                          </a>
-                                        )}
+                                        {task.attachment_url && (task.attachment_path ? (
+                                          <button type="button" onClick={async () => { try { await downloadTaskAttachment(task); } catch (err) { showToast(err.message || 'Could not open assignment file.', 'error'); } }} className="inline-flex items-center gap-1 text-[11px] underline" style={{ color: 'var(--eval-accent)' }}>
+                                            <Paperclip className="h-3 w-3" /> {task.attachment_file_name || 'Download assignment file'}
+                                          </button>
+                                        ) : (
+                                          <a href={task.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] underline" style={{ color: 'var(--eval-accent)' }}><Paperclip className="h-3 w-3" /> Reference Resource</a>
+                                        ))}
+                                        {deadlinePassed && <p className="text-[11px] font-medium" style={{ color: 'var(--status-warn)' }}>{sub ? 'Deadline passed. Your submitted work is saved; ask your teacher to extend it to make changes.' : 'Deadline passed. Submissions are closed unless your teacher extends your deadline.'}</p>}
                                         {sub?.feedback && (
                                           <div className="p-2 text-[11px]" style={{ backgroundColor: 'var(--eval-surface-muted)' }}>
                                             <strong>Instructor Feedback:</strong> {sub.feedback}
@@ -540,6 +556,7 @@ export default function StudentDashboardPage() {
                                             value={draft.text !== undefined ? draft.text : (sub?.submission_text || '')}
                                             onChange={(e) => setTaskDrafts((p) => ({ ...p, [task.id]: { ...p[task.id], text: e.target.value } }))}
                                             className="eval-input w-full text-xs"
+                                            disabled={deadlinePassed}
                                           />
                                         )}
                                         <div className="flex flex-col sm:flex-row gap-2">
@@ -550,15 +567,16 @@ export default function StudentDashboardPage() {
                                               value={draft.url !== undefined ? draft.url : (sub?.submission_url || '')}
                                               onChange={(e) => setTaskDrafts((p) => ({ ...p, [task.id]: { ...p[task.id], url: e.target.value } }))}
                                               className="eval-input h-9 min-w-0 flex-1 text-xs"
+                                              disabled={deadlinePassed}
                                             />
                                           )}
                                           {(!task.submission_type || task.submission_type === 'any' || task.submission_type === 'file') && (
                                             <label className="eval-btn-secondary h-9 px-2.5 text-xs cursor-pointer shrink-0">
                                               <Paperclip className="h-3 w-3" /> {draft.fileName || sub?.file_name || 'Attach file'}
-                                              <input type="file" className="sr-only" onChange={(e) => handleTaskFilePick(e, task.id)} />
+                                              <input type="file" className="sr-only" disabled={deadlinePassed} onChange={(e) => handleTaskFilePick(e, task.id)} />
                                             </label>
                                           )}
-                                          <button type="submit" disabled={submittingTaskId === task.id} className="eval-btn-primary h-8 px-3 text-xs shrink-0">
+                                          <button type="submit" disabled={submittingTaskId === task.id || deadlinePassed} className="eval-btn-primary h-8 px-3 text-xs shrink-0">
                                             <Send className="h-3 w-3" /> {sub ? 'Update Submission' : 'Submit Task'}
                                           </button>
                                         </div>

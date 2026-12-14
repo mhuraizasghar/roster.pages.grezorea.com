@@ -301,7 +301,7 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <div className="text-[11px] font-semibold uppercase tracking-widest" style={{ color: 'var(--eval-accent)' }}>
-                    {selected.type === 'room' ? 'Live Room Report' : selected.type === 'task' ? `${detail.taskKind === 'lab_task' ? 'Lab Task' : 'Written Assignment'} Report` : 'Quiz Assignment Report'}
+                    {selected.type === 'room' ? 'Live Room Report' : selected.type === 'task' ? `${detail.taskKind === 'lab_task' ? 'Lab Task' : 'Assignment'} Report` : 'Quiz Report'}
                   </div>
                   <h2 className="text-xl font-semibold mt-0.5">{detail.title}</h2>
                 </div>
@@ -567,7 +567,7 @@ export default function ReportsPanel({ initialTarget = null, onSelectTarget = nu
       <div className="space-y-3">
         <h3 className="text-sm font-semibold flex items-center gap-2">
           <FileSpreadsheet className="w-4 h-4" style={{ color: 'var(--eval-accent)' }} />
-          Written Assignment &amp; Lab Task Reports ({visibleTaskReports.length})
+          Assignment &amp; Lab Task Reports ({visibleTaskReports.length})
         </h3>
         {visibleTaskReports.length === 0 ? (
           <div className="eval-card p-6 text-center text-xs" style={{ color: 'var(--eval-muted)' }}>No coursework matches these filters.</div>

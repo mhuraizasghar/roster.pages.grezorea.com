@@ -1,0 +1,3 @@
+title,subject,task_kind,instructions,max_points,due_at,submission_type,reference_url
+Essay 1,Functional English,assignment,Write approximately 500 words and submit your document.,100,,file,
+Lab 1 Report,AICT Lab,lab_task,Complete the lab and upload your report.,50,,any,

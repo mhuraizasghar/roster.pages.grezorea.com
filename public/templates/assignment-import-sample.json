@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "assignments": [
+    {
+      "title": "Essay 1",
+      "subject": "Functional English",
+      "task_kind": "assignment",
+      "instructions": "Write approximately 500 words and submit your document.",
+      "max_points": 100,
+      "due_at": "",
+      "submission_type": "file",
+      "reference_url": ""
+    },
+    {
+      "title": "Lab 1 Report",
+      "subject": "AICT Lab",
+      "task_kind": "lab_task",
+      "instructions": "Complete the lab and upload your report.",
+      "max_points": 50,
+      "due_at": "",
+      "submission_type": "any",
+      "reference_url": ""
+    }
+  ]
+}

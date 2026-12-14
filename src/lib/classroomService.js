@@ -13,6 +13,38 @@ async function addSignedMaterialLinks(rows = []) {
   }));
 }
 
+async function addSignedTaskLinks(rows = []) {
+  return Promise.all(rows.map(async (row) => {
+    const path = String(row.attachment_url || '');
+    if (!path || /^https?:\/\//i.test(path) || path.startsWith('data:')) return row;
+    const { data, error } = await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).createSignedUrl(path, 3600);
+    if (error) throw error;
+    return { ...row, attachment_path: path, attachment_url: data?.signedUrl || '' };
+  }));
+}
+
+export async function downloadTaskAttachment(task) {
+  const path = String(task?.attachment_path || '');
+  if (!path) {
+    if (task?.attachment_url) window.open(task.attachment_url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  const { data, error } = await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).createSignedUrl(path, 120);
+  if (error) throw error;
+  const response = await fetch(data.signedUrl);
+  if (!response.ok) throw new Error('Could not download the assignment attachment.');
+  let blob = await response.blob();
+  if (task.attachment_is_compressed) blob = await decompressGzipBlob(blob, task.attachment_content_type || 'application/octet-stream');
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = task.attachment_file_name || task.title || 'assignment-attachment';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export async function downloadSubjectMaterial(material) {
   const path = String(material?.resource_path || '');
   if (!path) {
@@ -90,7 +122,16 @@ export async function fetchTeacherClassroomData() {
   }
   const materials = await addSignedMaterialLinks(matRes.data || []);
 
-  const tasks = taskRes.data || [];
+  let tasks = taskRes.data || [];
+  if (tasks.length) {
+    const overrideRes = await supabase.from('classroom_task_deadline_overrides').select('task_id,student_email,extended_due_at').in('task_id', tasks.map((task) => task.id));
+    if (overrideRes.error) return { ready: false, error: overrideRes.error.message, enrollments: [], materials: [], tasks: [], submissions: [] };
+    const overridesByTask = new Map();
+    for (const row of overrideRes.data || []) {
+      overridesByTask.set(row.task_id, { ...(overridesByTask.get(row.task_id) || {}), [String(row.student_email).toLowerCase()]: row.extended_due_at });
+    }
+    tasks = await addSignedTaskLinks(tasks.map((task) => ({ ...task, deadline_overrides: overridesByTask.get(task.id) || {} })));
+  }
   let submissions = [];
   if (tasks.length > 0) {
     const subRes = await supabase
@@ -261,6 +302,10 @@ export async function createClassroomTask({
   title,
   instructions = '',
   attachmentUrl = '',
+  attachmentFileDataUrl = '',
+  attachmentFileName = '',
+  attachmentIsCompressed = false,
+  attachmentContentType = '',
   dueAt = null,
   maxPoints = 100,
   targetType = 'subject',
@@ -271,6 +316,21 @@ export async function createClassroomTask({
 }) {
   const prof = await getCurrentProfileRow();
   if (!prof || !supabase) throw new Error('Sign in with Supabase to create tasks.');
+  let storedAttachment = String(attachmentUrl || '').trim();
+  let uploadedPath = '';
+  if (attachmentFileDataUrl) {
+    if (!folderId) throw new Error('Choose a subject before attaching a file.');
+    const fileBlob = await fetch(attachmentFileDataUrl).then((response) => response.blob());
+    const cleanName = String(attachmentFileName || 'assignment-file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 140);
+    uploadedPath = `${folderId}/${crypto.randomUUID()}-${cleanName}`;
+    const { error: uploadError } = await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).upload(uploadedPath, fileBlob, {
+      contentType: attachmentIsCompressed ? 'application/gzip' : (attachmentContentType || fileBlob.type || 'application/octet-stream'),
+      cacheControl: '3600',
+      upsert: false,
+    });
+    if (uploadError) throw uploadError;
+    storedAttachment = uploadedPath;
+  }
   const { data, error } = await supabase
     .from('classroom_tasks')
     .insert({
@@ -278,7 +338,10 @@ export async function createClassroomTask({
       folder_id: folderId || null,
       title: String(title || '').trim(),
       instructions: String(instructions || '').trim(),
-      attachment_url: String(attachmentUrl || '').trim(),
+      attachment_url: storedAttachment,
+      attachment_file_name: uploadedPath ? String(attachmentFileName || '').trim() : '',
+      attachment_is_compressed: Boolean(uploadedPath && attachmentIsCompressed),
+      attachment_content_type: uploadedPath ? String(attachmentContentType || '').trim() : '',
       due_at: dueAt || null,
       max_points: Number(maxPoints || 100),
       target_type: targetType,
@@ -289,7 +352,10 @@ export async function createClassroomTask({
     })
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) {
+    if (uploadedPath) await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).remove([uploadedPath]).catch(() => {});
+    throw error;
+  }
   const emailStatus = await notifyClassroomTaskRecipients({ task: data, profile: prof }).catch(() => ({ sent: 0, failed: 0 }));
   return { ...data, emailStatus };
 }
@@ -333,7 +399,7 @@ async function notifyClassroomTaskRecipients({ task, profile }) {
             studentName: student.display_name || 'Student',
             teacherName: profile.display_name || profile.email || 'Instructor',
             title: task.title,
-            kind: task.task_kind === 'lab_task' ? 'lab task' : 'written assignment',
+            kind: task.task_kind === 'lab_task' ? 'lab task' : 'assignment',
             dueAt: task.due_at || '',
           },
         }),
@@ -348,8 +414,26 @@ async function notifyClassroomTaskRecipients({ task, profile }) {
 
 export async function deleteClassroomTask(taskId) {
   if (!supabase) return;
+  const { data: task, error: readError } = await supabase.from('classroom_tasks').select('attachment_url').eq('id', taskId).maybeSingle();
+  if (readError) throw readError;
   const { error } = await supabase.from('classroom_tasks').delete().eq('id', taskId);
   if (error) throw error;
+  const path = String(task?.attachment_url || '');
+  if (path && !/^https?:\/\//i.test(path) && !path.startsWith('data:')) {
+    const { error: storageError } = await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).remove([path]);
+    if (storageError) throw storageError;
+  }
+}
+
+export async function extendClassroomTaskDeadline({ taskId, studentEmail, extendedDueAt }) {
+  if (!supabase) throw new Error('Supabase is required.');
+  const { data, error } = await supabase.rpc('roster_teacher_extend_classroom_task_deadline', {
+    p_task_id: taskId,
+    p_student_email: String(studentEmail || '').trim().toLowerCase(),
+    p_extended_due_at: extendedDueAt || null,
+  });
+  if (error) throw error;
+  return data;
 }
 
 export async function gradeTaskSubmission({ submissionId, grade, feedback = '' }) {
@@ -375,17 +459,20 @@ export async function fetchStudentClassroomData() {
     return { ready: false, subjects: [], materials: [], tasks: [], submissions: [] };
   }
   const email = String(prof.email || '').trim().toLowerCase();
-  const [enrRes, matRes, taskRes, subRes] = await Promise.all([
+  const [enrRes, matRes, taskRes, subRes, overrideRes] = await Promise.all([
     supabase.from('subject_enrollments').select('id, folder_id, created_at, folders(id, name)').ilike('student_email', email),
     supabase.from('subject_materials').select('*').order('created_at', { ascending: false }),
     supabase.from('classroom_tasks').select('*').order('created_at', { ascending: false }),
     supabase.from('task_submissions').select('*').ilike('student_email', email),
+    supabase.from('classroom_task_deadline_overrides').select('task_id,extended_due_at').ilike('student_email', email),
   ]);
 
-  if (enrRes.error || matRes.error || taskRes.error || subRes.error) {
+  if (enrRes.error || matRes.error || taskRes.error || subRes.error || overrideRes.error) {
     return { ready: false, subjects: [], materials: [], tasks: [], submissions: [] };
   }
   const materials = await addSignedMaterialLinks(matRes.data || []);
+  const deadlineOverrides = new Map((overrideRes.data || []).map((row) => [row.task_id, row.extended_due_at]));
+  const tasks = await addSignedTaskLinks((taskRes.data || []).map((task) => ({ ...task, effective_due_at: deadlineOverrides.get(task.id) || task.due_at })));
 
   const subjects = (enrRes.data || []).map((row) => ({
     enrollmentId: row.id,
@@ -399,7 +486,7 @@ export async function fetchStudentClassroomData() {
     profile: prof,
     subjects,
     materials,
-    tasks: taskRes.data || [],
+    tasks,
     submissions: subRes.data || [],
   };
 }
@@ -417,11 +504,16 @@ export async function submitStudentTask({
   if (!prof || !supabase) throw new Error('Sign in with Supabase to submit tasks.');
   const { data: task, error: taskError } = await supabase
     .from('classroom_tasks')
-    .select('id,submission_type')
+    .select('id,submission_type,due_at')
     .eq('id', taskId)
     .maybeSingle();
   if (taskError) throw taskError;
   if (!task) throw new Error('This task is no longer available.');
+  const { data: deadlineOverride, error: deadlineError } = await supabase.from('classroom_task_deadline_overrides')
+    .select('extended_due_at').eq('task_id', taskId).ilike('student_email', String(prof.email || '').trim().toLowerCase()).maybeSingle();
+  if (deadlineError) throw deadlineError;
+  const effectiveDueAt = deadlineOverride?.extended_due_at || task.due_at;
+  if (effectiveDueAt && Date.now() > new Date(effectiveDueAt).getTime()) throw new Error('The submission deadline has passed. Ask your teacher to extend it.');
   const submissionType = task.submission_type || 'any';
   if (submissionType === 'text' && !String(submissionText).trim()) throw new Error('Write your response before submitting.');
   if (submissionType === 'link' && !String(submissionUrl).trim()) throw new Error('Add your submission link first.');
