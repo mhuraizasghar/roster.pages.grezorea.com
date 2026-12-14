@@ -2,6 +2,15 @@ import { isSupabaseConfigured, supabase } from './supabase';
 import { decompressGzipBlob } from './fileCompression';
 
 const SUBJECT_MATERIAL_BUCKET = 'subject-materials';
+const TASK_ATTACHMENT_BUCKET = 'task-attachments';
+
+function taskAttachmentLocation(value) {
+  const raw = String(value || '').trim();
+  if (!raw || /^https?:\/\//i.test(raw) || raw.startsWith('data:')) return null;
+  if (raw.startsWith('task-attachments:')) return { bucket: TASK_ATTACHMENT_BUCKET, path: raw.slice('task-attachments:'.length) };
+  if (raw.startsWith('subject-materials:')) return { bucket: SUBJECT_MATERIAL_BUCKET, path: raw.slice('subject-materials:'.length) };
+  return { bucket: SUBJECT_MATERIAL_BUCKET, path: raw };
+}
 
 async function addSignedMaterialLinks(rows = []) {
   return Promise.all(rows.map(async (row) => {
@@ -15,11 +24,11 @@ async function addSignedMaterialLinks(rows = []) {
 
 async function addSignedTaskLinks(rows = []) {
   return Promise.all(rows.map(async (row) => {
-    const path = String(row.attachment_url || '');
-    if (!path || /^https?:\/\//i.test(path) || path.startsWith('data:')) return row;
-    const { data, error } = await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).createSignedUrl(path, 3600);
+    const location = taskAttachmentLocation(row.attachment_url);
+    if (!location) return row;
+    const { data, error } = await supabase.storage.from(location.bucket).createSignedUrl(location.path, 3600);
     if (error) throw error;
-    return { ...row, attachment_path: path, attachment_url: data?.signedUrl || '' };
+    return { ...row, attachment_path: location.path, attachment_bucket: location.bucket, attachment_url: data?.signedUrl || '' };
   }));
 }
 
@@ -29,7 +38,7 @@ export async function downloadTaskAttachment(task) {
     if (task?.attachment_url) window.open(task.attachment_url, '_blank', 'noopener,noreferrer');
     return;
   }
-  const { data, error } = await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).createSignedUrl(path, 120);
+  const { data, error } = await supabase.storage.from(task.attachment_bucket || TASK_ATTACHMENT_BUCKET).createSignedUrl(path, 120);
   if (error) throw error;
   const response = await fetch(data.signedUrl);
   if (!response.ok) throw new Error('Could not download the assignment attachment.');
@@ -299,6 +308,7 @@ export async function deleteSubjectMaterial(materialId) {
 
 export async function createClassroomTask({
   folderId = null,
+  libraryFolderId = undefined,
   title,
   instructions = '',
   attachmentUrl = '',
@@ -317,31 +327,18 @@ export async function createClassroomTask({
   const prof = await getCurrentProfileRow();
   if (!prof || !supabase) throw new Error('Sign in with Supabase to create tasks.');
   let storedAttachment = String(attachmentUrl || '').trim();
-  let uploadedPath = '';
-  if (attachmentFileDataUrl) {
-    if (!folderId) throw new Error('Choose a subject before attaching a file.');
-    const fileBlob = await fetch(attachmentFileDataUrl).then((response) => response.blob());
-    const cleanName = String(attachmentFileName || 'assignment-file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 140);
-    uploadedPath = `${folderId}/${crypto.randomUUID()}-${cleanName}`;
-    const { error: uploadError } = await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).upload(uploadedPath, fileBlob, {
-      contentType: attachmentIsCompressed ? 'application/gzip' : (attachmentContentType || fileBlob.type || 'application/octet-stream'),
-      cacheControl: '3600',
-      upsert: false,
-    });
-    if (uploadError) throw uploadError;
-    storedAttachment = uploadedPath;
-  }
   const { data, error } = await supabase
     .from('classroom_tasks')
     .insert({
       teacher_id: prof.id,
       folder_id: folderId || null,
+      library_folder_id: libraryFolderId === undefined ? (folderId || null) : (libraryFolderId || null),
       title: String(title || '').trim(),
       instructions: String(instructions || '').trim(),
       attachment_url: storedAttachment,
-      attachment_file_name: uploadedPath ? String(attachmentFileName || '').trim() : '',
-      attachment_is_compressed: Boolean(uploadedPath && attachmentIsCompressed),
-      attachment_content_type: uploadedPath ? String(attachmentContentType || '').trim() : '',
+      attachment_file_name: '',
+      attachment_is_compressed: false,
+      attachment_content_type: '',
       due_at: dueAt || null,
       max_points: Number(maxPoints || 100),
       target_type: targetType,
@@ -352,12 +349,36 @@ export async function createClassroomTask({
     })
     .select('*')
     .single();
-  if (error) {
-    if (uploadedPath) await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).remove([uploadedPath]).catch(() => {});
-    throw error;
+  if (error) throw error;
+  let task = data;
+  let uploadedPath = '';
+  try {
+    if (attachmentFileDataUrl) {
+      const fileBlob = await fetch(attachmentFileDataUrl).then((response) => response.blob());
+      const cleanName = String(attachmentFileName || 'assignment-file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 140);
+      uploadedPath = `${task.id}/${crypto.randomUUID()}-${cleanName}`;
+      const { error: uploadError } = await supabase.storage.from(TASK_ATTACHMENT_BUCKET).upload(uploadedPath, fileBlob, {
+        contentType: attachmentIsCompressed ? 'application/gzip' : (attachmentContentType || fileBlob.type || 'application/octet-stream'),
+        cacheControl: '3600',
+        upsert: false,
+      });
+      if (uploadError) throw uploadError;
+      const { data: updated, error: updateError } = await supabase.from('classroom_tasks').update({
+        attachment_url: `task-attachments:${uploadedPath}`,
+        attachment_file_name: String(attachmentFileName || '').trim(),
+        attachment_is_compressed: Boolean(attachmentIsCompressed),
+        attachment_content_type: String(attachmentContentType || '').trim(),
+      }).eq('id', task.id).select('*').single();
+      if (updateError) throw updateError;
+      task = updated;
+    }
+  } catch (attachmentError) {
+    if (uploadedPath) await supabase.storage.from(TASK_ATTACHMENT_BUCKET).remove([uploadedPath]).catch(() => {});
+    await supabase.from('classroom_tasks').delete().eq('id', task.id).catch(() => {});
+    throw attachmentError;
   }
-  const emailStatus = await notifyClassroomTaskRecipients({ task: data, profile: prof }).catch(() => ({ sent: 0, failed: 0 }));
-  return { ...data, emailStatus };
+  const emailStatus = await notifyClassroomTaskRecipients({ task, profile: prof }).catch(() => ({ sent: 0, failed: 0 }));
+  return { ...task, emailStatus };
 }
 
 async function notifyClassroomTaskRecipients({ task, profile }) {
@@ -416,13 +437,56 @@ export async function deleteClassroomTask(taskId) {
   if (!supabase) return;
   const { data: task, error: readError } = await supabase.from('classroom_tasks').select('attachment_url').eq('id', taskId).maybeSingle();
   if (readError) throw readError;
-  const { error } = await supabase.from('classroom_tasks').delete().eq('id', taskId);
-  if (error) throw error;
-  const path = String(task?.attachment_url || '');
-  if (path && !/^https?:\/\//i.test(path) && !path.startsWith('data:')) {
-    const { error: storageError } = await supabase.storage.from(SUBJECT_MATERIAL_BUCKET).remove([path]);
+  const location = taskAttachmentLocation(task?.attachment_url);
+  if (location) {
+    const { error: storageError } = await supabase.storage.from(location.bucket).remove([location.path]);
     if (storageError) throw storageError;
   }
+  const { error } = await supabase.from('classroom_tasks').delete().eq('id', taskId);
+  if (error) throw error;
+}
+
+export async function moveClassroomTaskInLibrary({ taskId, libraryFolderId = null, subjectFolderId = null }) {
+  const prof = await getCurrentProfileRow();
+  if (!prof || !supabase) throw new Error('Sign in to move assignments.');
+  const { data: task, error: readError } = await supabase.from('classroom_tasks').select('*').eq('id', taskId).eq('teacher_id', prof.id).maybeSingle();
+  if (readError) throw readError;
+  if (!task) throw new Error('Assignment not found.');
+  const patch = { library_folder_id: libraryFolderId || null };
+  const isNewSubjectAssignment = Boolean(subjectFolderId && (task.target_type !== 'subject' || task.folder_id !== subjectFolderId));
+  if (subjectFolderId) {
+    patch.folder_id = subjectFolderId;
+    patch.target_type = 'subject';
+    patch.target_emails = [];
+    patch.target_group_ids = [];
+  }
+  const { data, error } = await supabase.from('classroom_tasks').update(patch).eq('id', taskId).eq('teacher_id', prof.id).select('*').single();
+  if (error) throw error;
+  const emailStatus = isNewSubjectAssignment
+    ? await notifyClassroomTaskRecipients({ task: data, profile: prof }).catch(() => ({ sent: 0, failed: 0 }))
+    : { sent: 0, failed: 0 };
+  return { ...data, emailStatus, assignedToSubject: Boolean(subjectFolderId) };
+}
+
+export async function assignClassroomTask({ taskId, targetType, subjectFolderId = null, targetEmails = [], targetGroupIds = [] }) {
+  const prof = await getCurrentProfileRow();
+  if (!prof || !supabase) throw new Error('Sign in to assign this task.');
+  const { data: task, error: readError } = await supabase.from('classroom_tasks').select('id,teacher_id').eq('id', taskId).eq('teacher_id', prof.id).maybeSingle();
+  if (readError) throw readError;
+  if (!task) throw new Error('Assignment not found.');
+  if (targetType === 'subject' && !subjectFolderId) throw new Error('Choose a subject.');
+  if (targetType === 'groups' && !targetGroupIds.length) throw new Error('Choose at least one group.');
+  if (targetType === 'students' && !targetEmails.length) throw new Error('Choose at least one student.');
+
+  const { data, error } = await supabase.from('classroom_tasks').update({
+    target_type: targetType,
+    folder_id: targetType === 'subject' ? subjectFolderId : null,
+    target_emails: targetType === 'students' ? targetEmails.map((email) => String(email).trim().toLowerCase()) : [],
+    target_group_ids: targetType === 'groups' ? targetGroupIds : [],
+  }).eq('id', taskId).eq('teacher_id', prof.id).select('*').single();
+  if (error) throw error;
+  const emailStatus = await notifyClassroomTaskRecipients({ task: data, profile: prof }).catch(() => ({ sent: 0, failed: 0 }));
+  return { ...data, emailStatus };
 }
 
 export async function extendClassroomTaskDeadline({ taskId, studentEmail, extendedDueAt }) {

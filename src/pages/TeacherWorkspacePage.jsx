@@ -493,6 +493,8 @@ export default function TeacherWorkspacePage() {
                     updateUrlParams({ tab: 'library', quiz: quiz.id });
                   }}
                   onAssignQuiz={(quiz) => setAssigningQuiz(quiz)}
+                  groups={roster.groups}
+                  rosterEntries={roster.entries}
                   onLaunchLive={(quiz) => {
                     setInitialRoomQuiz(quiz);
                     setActiveTab('rooms');

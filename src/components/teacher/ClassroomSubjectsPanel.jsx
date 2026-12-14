@@ -161,7 +161,7 @@ export default function ClassroomSubjectsPanel({ folders = [], rosterEntries = [
     [classroom.materials, selectedFolderId],
   );
   const folderTasks = useMemo(
-    () => classroom.tasks.filter((t) => !selectedFolderId || t.folder_id === selectedFolderId || !t.folder_id),
+    () => classroom.tasks.filter((t) => selectedFolderId ? t.folder_id === selectedFolderId : !t.folder_id),
     [classroom.tasks, selectedFolderId],
   );
 

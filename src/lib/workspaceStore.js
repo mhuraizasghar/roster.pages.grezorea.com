@@ -532,12 +532,13 @@ export async function workspaceRequest(method, path, rawBody = {}) {
       const studentRows = report.studentRows || [];
       return { id: row.room_code, code: row.room_code, title: report.title || 'Live Classroom', mode: report.mode || 'teacher_paced', studentEmails: studentRows.map((student) => String(student.studentEmail || '').toLowerCase()).filter(Boolean), submissions: studentRows.length, averagePercent: studentRows.length ? Math.round(studentRows.reduce((sum, student) => sum + Number(student.percent || 0), 0) / studentRows.length * 10) / 10 : 0, finishedAt: row.finished_at };
     });
-    const taskIds = (taskRows || []).map((task) => task.id);
+    const reportableTaskRows = (taskRows || []).filter((task) => task.target_type !== 'students' || (task.target_emails || []).length > 0);
+    const taskIds = reportableTaskRows.map((task) => task.id);
     const { data: taskSubmissions, error: taskSubError } = taskIds.length
       ? await supabase.from('task_submissions').select('id,task_id,student_email,status,grade,submitted_at').in('task_id', taskIds)
       : { data: [], error: null };
     if (taskSubError) throw taskSubError;
-    const taskReports = (taskRows || []).map((task) => {
+    const taskReports = reportableTaskRows.map((task) => {
       const subs = (taskSubmissions || []).filter((submission) => submission.task_id === task.id);
       const graded = subs.filter((submission) => submission.grade !== null && submission.grade !== undefined);
       return {

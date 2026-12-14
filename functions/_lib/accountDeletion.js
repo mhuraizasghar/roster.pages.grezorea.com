@@ -115,13 +115,19 @@ export async function handleAccountDeletion({ request, env }) {
     const role = profiles?.[0]?.role || '';
     const materialPaths = [];
     const taskFilePaths = [];
+    const taskAttachmentPaths = [];
 
     if (profileId && role === 'teacher') {
       const materials = await readRows(`${supabaseUrl}/rest/v1/subject_materials?teacher_id=eq.${encodeURIComponent(profileId)}&select=resource_url`, serviceKey);
       materialPaths.push(...(materials || []).map((row) => storagePathFrom(row.resource_url, 'subject-materials')));
       const tasks = await readRows(`${supabaseUrl}/rest/v1/classroom_tasks?teacher_id=eq.${encodeURIComponent(profileId)}&select=id,attachment_url`, serviceKey);
       const taskIds = (tasks || []).map((row) => row.id).filter(Boolean);
-      materialPaths.push(...(tasks || []).map((row) => storagePathFrom(row.attachment_url, 'subject-materials')));
+      for (const row of tasks || []) {
+        const raw = String(row.attachment_url || '');
+        if (raw.startsWith('task-attachments:')) taskAttachmentPaths.push(raw.slice('task-attachments:'.length));
+        else if (raw.startsWith('subject-materials:')) materialPaths.push(raw.slice('subject-materials:'.length));
+        else materialPaths.push(storagePathFrom(raw, 'subject-materials'));
+      }
       for (let index = 0; index < taskIds.length; index += 100) {
         const batch = taskIds.slice(index, index + 100).join(',');
         const submissions = await readRows(`${supabaseUrl}/rest/v1/task_submissions?task_id=in.(${batch})&select=submission_storage_path`, serviceKey);
@@ -134,6 +140,7 @@ export async function handleAccountDeletion({ request, env }) {
     }
 
     await removeStorageObjects(supabaseUrl, serviceKey, 'subject-materials', materialPaths);
+    await removeStorageObjects(supabaseUrl, serviceKey, 'task-attachments', taskAttachmentPaths);
     await removeStorageObjects(supabaseUrl, serviceKey, 'task-submissions', taskFilePaths);
 
     if (profileId && role === 'teacher') {
