@@ -16,7 +16,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Syntax check
-        run: for f in js/*.js data/questions.js scripts/*.js server/*.js; do node --check "$f"; done
+        run: for f in server/*.js src/*.js; do node --check "$f"; done
       - name: Unit & API tests
         run: node --test
       - name: Frontend production build

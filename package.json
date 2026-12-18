@@ -10,7 +10,7 @@
     "dev:all": "concurrently \"npm run server\" \"npm run dev\"",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test tests/eval.test.mjs"
   },
   "engines": {
     "node": ">=18"

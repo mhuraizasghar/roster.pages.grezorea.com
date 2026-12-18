@@ -4,7 +4,7 @@ import { ArrowRight, CheckCircle2, KeyRound, Mail, AlertCircle } from 'lucide-re
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase, anonKey, isSupabaseConfigured } from '../lib/supabase';
 import { beginGoogleSignIn } from '../lib/googleAuth';
 import GoogleAuthButton from '../components/auth/GoogleAuthButton';
 
@@ -118,7 +118,7 @@ export default function TeacherAuthPage({ initialMode = 'login' }) {
         authProvider: 'email',
         emailVerified: Boolean(data.user.email_confirmed_at),
       };
-      const rosterSession = await api.post('/api/auth/google/token', { accessToken: data.session.access_token, portalRole: 'teacher', authProvider: 'email', institutionName: user.institutionName });
+      const rosterSession = await api.post('/api/auth/google/token', { accessToken: data.session.access_token, anonKey, portalRole: 'teacher', authProvider: 'email', institutionName: user.institutionName });
       loginWithToken(rosterSession.token, { ...user, ...rosterSession.user });
       try {
         await supabase.from('users_profile').upsert({
@@ -178,7 +178,7 @@ export default function TeacherAuthPage({ initialMode = 'login' }) {
           authProvider: 'email',
           emailVerified: Boolean(data.user.email_confirmed_at),
         };
-        const rosterSession = await api.post('/api/auth/google/token', { accessToken: data.session.access_token, portalRole: 'teacher', authProvider: 'email', institutionName: user.institutionName });
+        const rosterSession = await api.post('/api/auth/google/token', { accessToken: data.session.access_token, anonKey, portalRole: 'teacher', authProvider: 'email', institutionName: user.institutionName });
         loginWithToken(rosterSession.token, { ...user, ...rosterSession.user });
         try {
           await supabase.from('users_profile').upsert({
